@@ -63,6 +63,12 @@ export default async function DashboardLayout({
           >
             Redes sociales
           </Link>
+          <Link
+            href="/dashboard/clientes"
+            className="px-3 py-2 rounded-md hover:bg-white/10"
+          >
+            Buscar clientes
+          </Link>
         </nav>
         <div className="p-3 border-t border-white/10">
           <p className="px-3 text-xs text-white/50 mb-1">{session.email}</p>
