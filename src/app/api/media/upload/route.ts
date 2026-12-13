@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     const jsonResponse = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async (_pathname, clientPayload) => {
+      onBeforeGenerateToken: async (pathname, clientPayload) => {
         const session = await getSession();
         if (!session) throw new Error("No autorizado.");
 
@@ -36,6 +36,23 @@ export async function POST(request: Request) {
           select: { id: true },
         });
         if (!producto) throw new Error("Producto no encontrado.");
+
+        // Copia transparente de una foto ya cargada ("foto ya sin fondo"): no es
+        // una foto nueva, no cuenta para el máximo. Solo para una foto existente.
+        const copia = pathname.match(/^productos\/([^/]+)\/foto-pro\/([^/]+)-sinfondo\.png$/);
+        if (copia) {
+          const media = await prisma.mediaProducto.findFirst({
+            where: { id: copia[2], productoId: copia[1], tipo: "FOTO" },
+            select: { id: true },
+          });
+          if (copia[1] !== productoId || !media) throw new Error("Datos de subida inválidos.");
+          return {
+            allowedContentTypes: ["image/png", "image/webp"],
+            maximumSizeInBytes: bytesMaximosPorTipo("FOTO"),
+            addRandomSuffix: true,
+            tokenPayload: JSON.stringify({ productoId, tipo: "FOTO" }),
+          };
+        }
 
         const cantidad = await prisma.mediaProducto.count({
           where: { productoId, tipo },
