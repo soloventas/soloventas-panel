@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { del } from "@vercel/blob";
+import { del, list } from "@vercel/blob";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 
@@ -60,6 +60,11 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   if (!media) return NextResponse.json({ error: "No encontrado." }, { status: 404 });
 
   await del(media.url).catch(() => {});
+  // También las copias de esa foto para los avisos (recorte/escalado con IA y la
+  // versión sin fondo que subió el usuario).
+  await list({ prefix: `productos/${params.id}/foto-pro/${media.id}-` })
+    .then(({ blobs }) => (blobs.length ? del(blobs.map((b) => b.url)) : undefined))
+    .catch(() => {});
   await prisma.mediaProducto.delete({ where: { id: media.id } });
   return NextResponse.json({ ok: true });
 }
