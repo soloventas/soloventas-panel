@@ -15,10 +15,12 @@ const RECORTE = "fal-ai/bria/background/remove";
 const ESCALADO = "fal-ai/recraft/upscale/crisp";
 
 async function guardada(prefijo: string) {
-  const { blobs } = await list({ prefix: prefijo, limit: 5 });
+  const { blobs } = await list({ prefix: `${prefijo}-`, limit: 10 });
   const recorte = blobs.find((b) => b.pathname.endsWith("-recorte.png"))?.url || null;
   const nitida = blobs.find((b) => b.pathname.endsWith("-nitida.png"))?.url || null;
-  return { recorte, nitida };
+  // Copia transparente que subió el usuario (foto ya sin fondo, con sufijo al azar).
+  const sinFondo = blobs.find((b) => b.pathname.includes("-sinfondo"))?.url || null;
+  return { recorte, nitida, sinFondo };
 }
 
 async function bajar(url: string) {
@@ -31,10 +33,12 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
 
-  const { productoId, mediaId, lado } = (await req.json().catch(() => ({}))) as {
+  const { productoId, mediaId, lado, consulta } = (await req.json().catch(() => ({}))) as {
     productoId?: string;
     mediaId?: string;
     lado?: number;
+    // true = solo decir cuánto costaría (no llama a la IA ni cobra nada).
+    consulta?: boolean;
   };
   if (!productoId || !mediaId) return NextResponse.json({ error: "Falta la foto." }, { status: 400 });
   const media = await prisma.mediaProducto.findFirst({
@@ -46,8 +50,18 @@ export async function POST(req: NextRequest) {
   const prefijo = `productos/${productoId}/foto-pro/${media.id}`;
   const conEscalado = typeof lado === "number" && lado > 0 && lado < LADO_ESCALADO;
 
+  const antes = await guardada(prefijo).catch(() => ({ recorte: null, nitida: null, sinFondo: null }));
+  if (consulta) {
+    const costo = antes.sinFondo
+      ? 0
+      : (antes.recorte ? 0 : COSTO_RECORTE) + (conEscalado && !antes.nitida ? COSTO_ESCALADO : 0);
+    return NextResponse.json({ costo, sinFondo: Boolean(antes.sinFondo) });
+  }
+  // Foto que el usuario ya subió sin fondo: se usa tal cual, gratis, sin IA.
+  if (antes.sinFondo) {
+    return NextResponse.json({ recorte: antes.sinFondo, nitida: null, sinFondo: true, cobrado: 0 });
+  }
   // Ya hecha antes: gratis.
-  const antes = await guardada(prefijo).catch(() => ({ recorte: null, nitida: null }));
   if (antes.recorte && (antes.nitida || !conEscalado)) {
     return NextResponse.json({ recorte: antes.recorte, nitida: antes.nitida, cobrado: 0 });
   }
