@@ -139,6 +139,9 @@ export default function Buscador({ instagram }: { instagram: string | null }) {
   const [sugeridos, setSugeridos] = useState<string[]>([]);
   const [resHashtag, setResHashtag] = useState<ResultadoHashtag | null>(null);
   const [verRecientes, setVerRecientes] = useState(false);
+  // Hashtag que no se pudo buscar porque Meta todavía no aprobó la app.
+  const [sinRevision, setSinRevision] = useState("");
+  const [anotarDe, setAnotarDe] = useState("");
 
   // Competencia
   const [competidor, setCompetidor] = useState("");
@@ -167,9 +170,17 @@ export default function Buscador({ instagram }: { instagram: string | null }) {
     const d = await r.json().catch(() => ({}));
     setCargando(null);
     if (!r.ok) {
+      if (d.error === "SIN_REVISION") {
+        // Meta todavía no aprobó la búsqueda por hashtag para esta app:
+        // se ofrece abrir el hashtag en Instagram y seguir desde ahí.
+        setSinRevision(t.replace(/^#/, "").trim());
+        setResHashtag(null);
+        return;
+      }
       setError(d.error || "No se pudo buscar.");
       return;
     }
+    setSinRevision("");
     setResHashtag(d);
     setVerRecientes(false);
   }
@@ -346,6 +357,47 @@ export default function Buscador({ instagram }: { instagram: string | null }) {
             Instagram deja buscar hasta 30 hashtags distintos cada 7 días. Repetir uno que ya buscaste no
             suma.
           </p>
+
+          {sinRevision && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col gap-2">
+              <p className="text-sm font-semibold text-amber-900">
+                Meta todavía no aprobó la búsqueda por hashtag para tu app
+              </p>
+              <p className="text-xs text-amber-900">
+                Mientras tanto: abrí el hashtag en Instagram, entrá a las publicaciones y fijate quién pregunta
+                precio o envío. Anotá su usuario acá abajo y queda en tu lista (con el tope de 30 por día).
+                La pestaña <b>Mirar a la competencia</b> sí funciona sin esa aprobación.
+              </p>
+              <div className="flex flex-wrap gap-2 items-center">
+                <a
+                  href={`https://www.instagram.com/explore/search/keyword/?q=%23${encodeURIComponent(sinRevision)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-md bg-gradient-to-r from-orange-500 via-pink-600 to-purple-700 text-white text-sm font-semibold px-4 py-2"
+                >
+                  Abrir #{sinRevision} en Instagram ↗
+                </a>
+                <form
+                  className="flex gap-1"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (await anotar(anotarDe, `#${sinRevision}`)) setAnotarDe("");
+                  }}
+                >
+                  <Entrada
+                    value={anotarDe}
+                    onChange={(e) => setAnotarDe(e.target.value)}
+                    placeholder="@quien preguntó"
+                    className="w-44"
+                  />
+                  <Boton type="submit" disabled={!anotarDe.trim()}>
+                    Anotar
+                  </Boton>
+                </form>
+              </div>
+              {avisoLista && <p className="text-sm text-navy">{avisoLista}</p>}
+            </div>
+          )}
 
           {resHashtag && (
             <div className="flex flex-col gap-3">
