@@ -55,6 +55,9 @@ model Producto {
   id          String     @id @default(cuid())
   codigo      String     @unique // alfanumérico, único (ej: G9012B)
   nombre      String
+  // Marca del producto (ej. "Tuiti"). Se muestra al abrir el envase en los
+  // videos y como marca de agua en videos y avisos.
+  marca       String?
   descripcion String?
   categoriaId String?
   categoria   Categoria? @relation(fields: [categoriaId], references: [id])

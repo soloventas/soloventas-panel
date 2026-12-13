@@ -45,6 +45,7 @@ export default async function EditarProductoPage({
           id: producto.id,
           codigo: producto.codigo,
           nombre: producto.nombre,
+          marca: producto.marca ?? "",
           descripcion: producto.descripcion ?? "",
           categoriaId: producto.categoriaId ?? "",
           proveedor: producto.proveedor ?? "",
@@ -83,6 +84,7 @@ export default async function EditarProductoPage({
           inicial={media}
           datosPublicidad={{
             nombre: producto.nombre,
+            marca: producto.marca,
             descripcion: producto.descripcion,
             colores: Array.from(
               new Set(producto.variantes.map((v) => v.color?.nombre || "").filter(Boolean))

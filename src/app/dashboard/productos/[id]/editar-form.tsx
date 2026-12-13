@@ -8,6 +8,7 @@ type Producto = {
   id: string;
   codigo: string;
   nombre: string;
+  marca: string;
   descripcion: string;
   categoriaId: string;
   proveedor: string;
@@ -46,6 +47,7 @@ export default function EditarProductoForm({
 
   // Datos del producto
   const [nombre, setNombre] = useState(producto.nombre);
+  const [marca, setMarca] = useState(producto.marca);
   const [descripcion, setDescripcion] = useState(producto.descripcion);
   const [categoriaId, setCategoriaId] = useState(producto.categoriaId);
   const [proveedor, setProveedor] = useState(producto.proveedor);
@@ -156,6 +158,7 @@ export default function EditarProductoForm({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         nombre,
+        marca,
         descripcion,
         categoriaId: categoriaId || null,
         proveedor: proveedor || null,
@@ -233,6 +236,15 @@ export default function EditarProductoForm({
               required
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
+              className="input"
+            />
+          </Campo>
+
+          <Campo label="Marca">
+            <input
+              value={marca}
+              onChange={(e) => setMarca(e.target.value.slice(0, 60))}
+              placeholder="Ej.: Tuiti · aparece al abrir el envase en los videos y como marca de agua"
               className="input"
             />
           </Campo>

@@ -12,6 +12,7 @@ import Navegacion from "@/app/dashboard/edicion/navegacion";
 export default function SeccionMedios({
   productoId,
   producto,
+  marca = "",
   descripcion = "",
   catalogo,
   inicial,
@@ -24,6 +25,7 @@ export default function SeccionMedios({
 }: {
   productoId: string;
   producto: string;
+  marca?: string;
   descripcion?: string;
   catalogo?: { colores: string[]; talles: string[] };
   inicial: Media[];
@@ -74,6 +76,7 @@ export default function SeccionMedios({
       <EstudioIA
         productoId={productoId}
         producto={producto}
+        marca={marca}
         descripcion={descripcion}
         catalogo={catalogo}
         fotos={fotosBase}

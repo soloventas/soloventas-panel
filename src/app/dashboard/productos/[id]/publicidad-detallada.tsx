@@ -274,6 +274,19 @@ export default function PublicidadDetallada({
                 Web
                 <input value={datos.web} onChange={(e) => poner({ web: e.target.value.slice(0, 40) })} className={`${campo} mt-1`} />
               </label>
+              <label className="text-xs font-medium text-gray-700 sm:col-span-2">
+                © Marca de agua sobre la foto
+                <input
+                  value={datos.marcaAgua}
+                  onChange={(e) => poner({ marcaAgua: e.target.value.slice(0, 40) })}
+                  className={`${campo} mt-1`}
+                  placeholder="La marca del producto, ej.: Tuiti · vacío = sin marca de agua"
+                />
+                <span className="block text-[11px] font-normal text-gray-500 mt-0.5">
+                  Va un sello “© MARCA” y la marca repetida, muy suave, en diagonal sobre la foto, para que
+                  nadie use el aviso como propio. Viene de la marca cargada en el producto.
+                </span>
+              </label>
             </div>
 
             <div className="flex flex-col gap-1.5">

@@ -260,6 +260,7 @@ function TarjetaIA({
 export default function EstudioIA({
   productoId,
   producto,
+  marca: marcaProducto = "",
   descripcion = "",
   catalogo = { colores: [], talles: [] },
   fotos,
@@ -273,6 +274,8 @@ export default function EstudioIA({
 }: {
   productoId: string;
   producto: string;
+  // Marca cargada en el producto (apertura del video y marca de agua).
+  marca?: string;
   // Descripción del catálogo, para sugerir los detalles que van escritos en la foto.
   descripcion?: string;
   // Colores y talles cargados en el catálogo (para la foto detallada).
@@ -360,6 +363,12 @@ export default function EstudioIA({
   const [musica, setMusica] = useState<File | null>(null);
   const [volumen, setVolumen] = useState(0.8);
   const [cierre, setCierre] = useState(true);
+  // Marca del producto en el video: apertura (se abre el envase y aparece la
+  // marca) y marca de agua. Arrancan prendidas si el producto tiene marca cargada.
+  const [marcaVideo, setMarcaVideo] = useState(marcaProducto);
+  const [apertura, setApertura] = useState(Boolean(marcaProducto.trim()));
+  const [conMarcaDeAgua, setConMarcaDeAgua] = useState(Boolean(marcaProducto.trim()));
+  const hayMarca = Boolean(marcaVideo.trim());
   // Estilos de publicidad marcados: sale una edición por cada uno.
   const [estilos, setEstilos] = useState<EstiloId[]>(["publicidad"]);
   const [copiado, setCopiado] = useState<number | null>(null);
@@ -835,7 +844,7 @@ export default function EstudioIA({
         // Cada color lleva la foto que se le eligió, nunca una por orden.
         const colores = separarColores(datos.colores);
         const piezas = await armarPublicidad(
-          publicidadDesdeFicha(datos),
+          publicidadDesdeFicha(datos, marcaProducto),
           seleccionadas[0].url,
           colores.map((c) => seleccionadas.find((f) => f.id === fotosColorFicha[c])?.url || null)
         );
@@ -882,6 +891,9 @@ export default function EstudioIA({
         sticker: sticker ? { id: sticker, pos: stickerPos } : null,
         musica: musica ? { archivo: musica, volumen } : null,
         cierre,
+        marca: marcaVideo,
+        apertura: apertura && hayMarca,
+        marcaDeAgua: conMarcaDeAgua && hayMarca,
         onProgreso: setProgreso,
       });
       setBorradores((prev) => [{ ...v, url: URL.createObjectURL(v.blob), clave: Date.now() }, ...prev]);
@@ -1283,8 +1295,10 @@ export default function EstudioIA({
             </div>
             {panelVideo && (
               <p className="text-xs text-gray-500 mt-1">
-                El video dura {duracionVideo({ urls: seleccionadas.map((f) => f.url), segundosPorFoto: segFoto, cierre })}{" "}
+                El video dura{" "}
+                {duracionVideo({ urls: seleccionadas.map((f) => f.url), segundosPorFoto: segFoto, cierre, apertura: apertura && hayMarca })}{" "}
                 segundos con {seleccionadas.length} foto{seleccionadas.length === 1 ? "" : "s"}
+                {apertura && hayMarca ? ", la apertura con la marca" : ""}
                 {cierre ? " y la placa final" : ""}.
               </p>
             )}
@@ -1828,6 +1842,28 @@ export default function EstudioIA({
                   YouTube). Al publicar en Instagram o TikTok también podés sumar un sonido de la app.
                 </p>
               </div>
+              <div className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-white p-3">
+                <p className="text-xs font-medium text-gray-700">Marca del producto</p>
+                <input
+                  value={marcaVideo}
+                  onChange={(e) => setMarcaVideo(e.target.value.slice(0, 40))}
+                  placeholder="Ej.: Tuiti (cargala en el producto para que venga sola)"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-navy"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Chip activo={apertura && hayMarca} onClick={() => setApertura((v) => !v)}>
+                    {apertura && hayMarca ? "✓ " : ""}📦 Apertura: se abre el envase y aparece la marca
+                  </Chip>
+                  <Chip activo={conMarcaDeAgua && hayMarca} onClick={() => setConMarcaDeAgua((v) => !v)}>
+                    {conMarcaDeAgua && hayMarca ? "✓ " : ""}© Marca de agua en todo el video
+                  </Chip>
+                </div>
+                <p className="text-[11px] text-gray-500">
+                  {hayMarca
+                    ? "La marca de agua lleva un sello “© MARCA” arriba a la izquierda y la marca repetida, muy suave, en diagonal: recortar una esquina no alcanza para sacarla."
+                    : "Escribí la marca para sumar la apertura y la marca de agua."}
+                </p>
+              </div>
               <Chip activo={cierre} onClick={() => setCierre((v) => !v)}>
                 {cierre ? "✓ " : ""}Placa final con tu marca (SOLO VENTAS · web · Consultanos ahora)
               </Chip>
@@ -1968,7 +2004,7 @@ export default function EstudioIA({
                     </button>
                     <span className="text-xs text-green-900">
                       Gratis ·{" "}
-                      {duracionVideo({ urls: seleccionadas.map((f) => f.url), segundosPorFoto: segFoto, cierre })}{" "}
+                      {duracionVideo({ urls: seleccionadas.map((f) => f.url), segundosPorFoto: segFoto, cierre, apertura: apertura && hayMarca })}{" "}
                       segundos{musica ? " con música" : ""}, vertical para
                       Reels y TikTok · dejá esta pestaña abierta mientras se arma
                     </span>

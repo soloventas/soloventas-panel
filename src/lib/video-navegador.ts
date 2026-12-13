@@ -1,7 +1,11 @@
 // Herramientas gratis que corren en el navegador, sin ninguna IA paga:
 // - cargar fotos del producto en un canvas (con CORS o por el proxy del panel)
 // - achicarlas para mandarlas como referencia a la IA gratis
-// - armar un video vertical con las fotos (movimiento suave, transiciones y texto)
+// - armar un video vertical con las fotos (movimiento suave, transiciones y texto),
+//   con una apertura donde se abre el envase y aparece la marca, y marca de agua
+//   con la marca del producto en todo el video
+
+import { marcaDeAgua, textoMarca } from "./marca-agua";
 
 export function cargarImagen(url: string): Promise<HTMLImageElement> {
   const intentar = (src: string) =>
@@ -86,6 +90,10 @@ export type OpcionesVideo = {
   sticker?: { id: string; pos: PosSticker } | null;
   musica?: { archivo: Blob; volumen: number } | null;
   cierre?: boolean; // placa final con la marca
+  // Marca del producto (ej. "Tuiti"): se usa en la apertura y en la marca de agua.
+  marca?: string;
+  apertura?: boolean; // al empezar, se abre el envase y aparece la marca
+  marcaDeAgua?: boolean; // marca de agua con la marca en todo el video
   onProgreso?: (p: number) => void;
 };
 
@@ -242,13 +250,156 @@ function dibujarCierre(ctx: CanvasRenderingContext2D, W: number, H: number, k: n
   ctx.restore();
 }
 
+// ---- Apertura: el envase se abre y aparece la marca ----
+
+const suave = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const tramo = (k: number, desde: number, hasta: number) => suave((k - desde) / (hasta - desde));
+
+// k va de 0 a 1 durante la apertura. La caja cae, la tapa se levanta y sale
+// volando, sale luz de adentro y la marca sube desde el envase y se agranda.
+export function dibujarApertura(ctx: CanvasRenderingContext2D, W: number, H: number, k: number, marca: string) {
+  const t = textoMarca(marca);
+  const fuente = `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.save();
+  const fondo = ctx.createRadialGradient(W / 2, H * 0.5, W * 0.05, W / 2, H * 0.5, H * 0.75);
+  fondo.addColorStop(0, "#2a1f4d");
+  fondo.addColorStop(1, "#0b0a1a");
+  ctx.fillStyle = fondo;
+  ctx.fillRect(0, 0, W, H);
+
+  // Caja: cae con un rebotecito.
+  const bw = W * 0.58;
+  const bh = W * 0.42;
+  const cae = tramo(k, 0, 0.22);
+  const rebote = k < 0.3 ? Math.sin(Math.min(1, (k - 0.18) / 0.12) * Math.PI) * 18 * (k > 0.18 ? 1 : 0) : 0;
+  const bx = W / 2 - bw / 2;
+  const by = H * 0.6 - bh + (1 - cae) * -H * 0.45 - rebote;
+
+  // Luz que sale de adentro cuando se abre.
+  const luz = tramo(k, 0.32, 0.6) * (1 - tramo(k, 0.9, 1) * 0.5);
+  if (luz > 0) {
+    const g = ctx.createRadialGradient(W / 2, by, 10, W / 2, by - H * 0.1, H * 0.5);
+    g.addColorStop(0, `rgba(255,236,170,${0.85 * luz})`);
+    g.addColorStop(0.4, `rgba(255,200,90,${0.35 * luz})`);
+    g.addColorStop(1, "rgba(255,200,90,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    // Rayos.
+    ctx.save();
+    ctx.translate(W / 2, by);
+    ctx.rotate(k * 0.6);
+    for (let i = 0; i < 14; i++) {
+      ctx.rotate((Math.PI * 2) / 14);
+      ctx.fillStyle = `rgba(255,230,160,${0.08 * luz})`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-W * 0.06, -H * 0.6);
+      ctx.lineTo(W * 0.06, -H * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Sombra en el piso.
+  ctx.fillStyle = `rgba(0,0,0,${0.45 * cae})`;
+  ctx.beginPath();
+  ctx.ellipse(W / 2, H * 0.6 + 14, bw * 0.6, 26, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cuerpo de la caja con la marca impresa.
+  const cuerpo = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+  cuerpo.addColorStop(0, "#3b2a6b");
+  cuerpo.addColorStop(1, "#1b1238");
+  ctx.fillStyle = cuerpo;
+  caja(ctx, bx, by, bw, bh, 18);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,215,120,0.75)";
+  ctx.lineWidth = 4;
+  caja(ctx, bx + 14, by + 14, bw - 28, bh - 28, 12);
+  ctx.stroke();
+  if (t) {
+    ctx.fillStyle = "rgba(255,225,150,0.95)";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let tam = Math.round(bw * 0.16);
+    ctx.font = `900 ${tam}px ${fuente}`;
+    while (tam > 18 && ctx.measureText(t).width > bw - 70) {
+      tam -= 2;
+      ctx.font = `900 ${tam}px ${fuente}`;
+    }
+    ctx.fillText(t, W / 2, by + bh / 2);
+  }
+
+  // Tapa: se levanta, gira y se va.
+  const abre = tramo(k, 0.28, 0.58);
+  if (abre < 1) {
+    ctx.save();
+    const tx = W / 2 + abre * W * 0.55;
+    const ty = by - 10 - abre * H * 0.25;
+    ctx.translate(tx, ty);
+    ctx.rotate(abre * 0.9);
+    ctx.globalAlpha = 1 - abre * 0.6;
+    const lw = bw * 1.06;
+    const lh = bh * 0.22;
+    const tapa = ctx.createLinearGradient(-lw / 2, -lh, lw / 2, 0);
+    tapa.addColorStop(0, "#4b3a85");
+    tapa.addColorStop(1, "#2a1d52");
+    ctx.fillStyle = tapa;
+    caja(ctx, -lw / 2, -lh, lw, lh, 14);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,215,120,0.85)";
+    ctx.fillRect(-lw / 2, -lh * 0.55, lw, lh * 0.12);
+    ctx.restore();
+  }
+
+  // La marca sube desde el envase y se agranda.
+  const sube = tramo(k, 0.42, 0.78);
+  if (t && sube > 0) {
+    const y = by - sube * (by - H * 0.3);
+    const escala = 0.35 + 0.65 * sube;
+    let tam = Math.round(W * 0.15);
+    ctx.font = `900 ${tam}px ${fuente}`;
+    while (tam > 30 && ctx.measureText(t).width > W * 0.86) {
+      tam -= 2;
+      ctx.font = `900 ${tam}px ${fuente}`;
+    }
+    ctx.save();
+    ctx.translate(W / 2, y);
+    ctx.scale(escala, escala);
+    ctx.globalAlpha = sube;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(255,210,110,0.9)";
+    ctx.shadowBlur = 40;
+    ctx.fillStyle = "#fff";
+    ctx.fillText(t, 0, 0);
+    ctx.restore();
+    // Brillitos alrededor.
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + k * 3;
+      const d = W * (0.22 + 0.1 * Math.sin(i * 1.7 + k * 6)) * sube;
+      const px = W / 2 + Math.cos(a) * d * 1.4;
+      const py = y + Math.sin(a) * d * 0.5;
+      ctx.fillStyle = `rgba(255,240,190,${0.8 * sube * (0.5 + 0.5 * Math.sin(k * 20 + i))})`;
+      ctx.beginPath();
+      ctx.arc(px, py, 4 + (i % 3) * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 export type VideoArmado = { blob: Blob; tipo: string; extension: "mp4" | "webm"; conMusica: boolean };
 
 export const SEGUNDOS_CIERRE = 2;
+export const SEGUNDOS_APERTURA = 2.6;
 
 // Duración total del video según las opciones.
-export function duracionVideo(o: { urls: string[]; segundosPorFoto: number; cierre?: boolean }) {
-  return o.urls.length * o.segundosPorFoto + (o.cierre ? SEGUNDOS_CIERRE : 0);
+export function duracionVideo(o: { urls: string[]; segundosPorFoto: number; cierre?: boolean; apertura?: boolean }) {
+  return (
+    (o.apertura ? SEGUNDOS_APERTURA : 0) + o.urls.length * o.segundosPorFoto + (o.cierre ? SEGUNDOS_CIERRE : 0)
+  );
 }
 
 // Arma el video en tiempo real (tarda lo mismo que dura el video).
@@ -293,15 +444,39 @@ export async function armarVideo(opciones: OpcionesVideo): Promise<VideoArmado> 
 
   const porFoto = opciones.segundosPorFoto * 1000;
   const fotosMs = porFoto * imgs.length;
-  const total = duracionVideo(opciones) * 1000;
+  const total = duracionVideo({ ...opciones, apertura: Boolean(opciones.apertura && (opciones.marca || "").trim()) }) * 1000;
   const transicion = opciones.transicion || "fundido";
   const movimiento = opciones.movimiento !== false;
   const largo = transicion === "corte" ? 0 : Math.min(600, porFoto / 3);
   const textos = (opciones.textos || []).filter((t) => t.texto.trim());
+  const marca = (opciones.marca || "").trim();
+  const aperturaMs = opciones.apertura && marca ? SEGUNDOS_APERTURA * 1000 : 0;
 
-  const cuadro = (ms: number) => {
+  // Marca de agua: sello arriba a la izquierda (zona que no tapan los botones de
+  // Reels/TikTok) y la marca repetida tenue en diagonal sobre todo el cuadro.
+  const conMarcaDeAgua = Boolean(opciones.marcaDeAgua && marca);
+  const ponerMarcaDeAgua = () => {
+    if (conMarcaDeAgua) {
+      marcaDeAgua(ctx, marca, { x: 0, y: 0, w: W, h: H }, { tam: Math.round(W * 0.032), sello: { x: W * 0.05, y: H * 0.1, alinear: "left" } });
+    }
+  };
+
+  const cuadro = (msTotal: number) => {
+    // Apertura: el envase se abre y aparece la marca; al final se funde con la 1ª foto.
+    if (msTotal < aperturaMs) {
+      const k = msTotal / aperturaMs;
+      const fundido = tramo(k, 0.86, 1);
+      ctx.globalAlpha = 1;
+      if (fundido > 0) dibujarFoto(ctx, imgs[0], W, H, 0, 0, movimiento);
+      ctx.globalAlpha = 1 - fundido;
+      dibujarApertura(ctx, W, H, k, marca);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    const ms = msTotal - aperturaMs;
     if (ms >= fotosMs && opciones.cierre) {
       dibujarCierre(ctx, W, H, (ms - fotosMs) / (SEGUNDOS_CIERRE * 1000));
+      ponerMarcaDeAgua();
       return;
     }
     const i = Math.min(imgs.length - 1, Math.floor(ms / porFoto));
@@ -324,6 +499,7 @@ export async function armarVideo(opciones: OpcionesVideo): Promise<VideoArmado> 
     }
     textos.forEach((tx, n) => dibujarTexto(ctx, tx, W, H, ms, n));
     if (opciones.sticker) dibujarSticker(ctx, opciones.sticker.id, opciones.sticker.pos, W, H, ms);
+    ponerMarcaDeAgua();
   };
 
   cuadro(0);

@@ -31,6 +31,7 @@ export async function PUT(
   const body = await req.json();
   const {
     nombre,
+    marca,
     descripcion,
     categoriaId,
     proveedor,
@@ -66,6 +67,13 @@ export async function PUT(
       where: { id: params.id },
       data: {
         nombre,
+        // Si no viene (pantallas viejas), no se toca la marca guardada.
+        marca:
+          marca === undefined
+            ? undefined
+            : typeof marca === "string" && marca.trim()
+            ? marca.trim().slice(0, 60)
+            : null,
         descripcion: descripcion || null,
         categoriaId: categoriaId || null,
         proveedor: proveedor || null,

@@ -14,6 +14,7 @@
 // entran, el aviso vuelve con "problemas" para corregir antes de guardarlo.
 
 import { cargarImagen } from "./video-navegador";
+import { marcaDeAgua } from "./marca-agua";
 import { rangoTalles } from "./estudio";
 import { detallesDeDescripcion } from "./texto-foto";
 import {
@@ -43,6 +44,8 @@ export type DatosPublicidad = {
   origen: string;
   web: string;
   paleta: PaletaId;
+  // Marca de agua sobre la foto (la marca del producto). Vacío = sin marca de agua.
+  marcaAgua: string;
 };
 
 export type FormatoPublicidad = "feed" | "historia";
@@ -69,6 +72,7 @@ export const ORIGENES = [
 
 export type ProductoParaPublicidad = {
   nombre: string;
+  marca?: string | null;
   descripcion?: string | null;
   colores: string[];
   talles: string[];
@@ -129,6 +133,7 @@ export function publicidadDesdeProducto(p: ProductoParaPublicidad): DatosPublici
     origen: "",
     web: WEB_TIENDA,
     paleta: "violeta",
+    marcaAgua: (p.marca || "").trim(),
   };
 }
 
@@ -137,7 +142,7 @@ export function separarColores(colores: string) {
   return Array.from(new Set(colores.split(/,|·|\//).map((x) => x.trim()).filter(Boolean)));
 }
 
-export function publicidadDesdeFicha(f: DatosFichaFoto): DatosPublicidad {
+export function publicidadDesdeFicha(f: DatosFichaFoto, marcaAgua = ""): DatosPublicidad {
   return {
     titular: f.titulo,
     frase: f.frase,
@@ -150,6 +155,7 @@ export function publicidadDesdeFicha(f: DatosFichaFoto): DatosPublicidad {
     origen: "",
     web: WEB_TIENDA,
     paleta: f.paleta,
+    marcaAgua: marcaAgua.trim(),
   };
 }
 
@@ -770,6 +776,15 @@ function dibujarAviso(formato: FormatoPublicidad, d: DatosPublicidad, foto: Foto
   const rCols = cols ? { x: f.M, y: zona.y + zona.h - cols.h - margen, w: cols.w, h: cols.h } : null;
 
   heroe(ctx, foto, original, zona, f, p, [rCaja, rCols].filter(Boolean) as Rect[]);
+  // Marca de agua sobre la foto (debajo de las etiquetas, que quedan limpias):
+  // la marca repetida tenue en diagonal y el sello "© MARCA" abajo a la derecha.
+  if (d.marcaAgua.trim()) {
+    const tam = Math.round(24 * f.e);
+    marcaDeAgua(ctx, d.marcaAgua, zona, {
+      tam,
+      sello: { x: f.W - f.M, y: zona.y + zona.h - tam * 1.9 - margen, alinear: "right" },
+    });
+  }
   if (caja && rCaja) caja.dibujar(rCaja.x, rCaja.y);
   if (cols && rCols) cols.dibujar(rCols.x, rCols.y);
 

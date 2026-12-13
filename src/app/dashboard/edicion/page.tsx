@@ -45,6 +45,7 @@ export default async function EdicionPage({
           id: true,
           nombre: true,
           codigo: true,
+          marca: true,
           descripcion: true,
           variantes: { select: { color: { select: { nombre: true } }, talle: { select: { nombre: true } } } },
         },

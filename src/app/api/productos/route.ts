@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
   const {
     codigo,
     nombre,
+    marca,
     descripcion,
     categoriaId,
     proveedor,
@@ -66,6 +67,7 @@ export async function POST(req: NextRequest) {
       data: {
         codigo,
         nombre,
+        marca: typeof marca === "string" && marca.trim() ? marca.trim().slice(0, 60) : null,
         descripcion: descripcion || null,
         categoriaId: categoriaId || null,
         proveedor: proveedor || null,

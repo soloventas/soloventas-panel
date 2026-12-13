@@ -29,6 +29,7 @@ export default function Asistente({
     id: string;
     nombre: string;
     codigo: string;
+    marca: string | null;
     descripcion: string | null;
     colores: string[];
     talles: string[];
@@ -193,6 +194,7 @@ export default function Asistente({
               key={elegido.id}
               productoId={elegido.id}
               producto={elegido.nombre}
+              marca={elegido.marca ?? ""}
               descripcion={elegido.descripcion ?? ""}
               catalogo={{ colores: elegido.colores, talles: elegido.talles }}
               inicial={elegido.media}

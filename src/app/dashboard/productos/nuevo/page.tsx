@@ -18,6 +18,7 @@ export default function NuevoProductoPage() {
   // Datos del producto
   const [codigo, setCodigo] = useState("");
   const [nombre, setNombre] = useState("");
+  const [marca, setMarca] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [proveedor, setProveedor] = useState("");
@@ -125,6 +126,7 @@ export default function NuevoProductoPage() {
         descripcion,
         categoriaId: categoriaId || null,
         proveedor: proveedor || null,
+        marca: marca || null,
         precioCosto: precioCosto === "" ? null : Number(precioCosto),
         gananciaPorcentaje: gananciaPorcentaje === "" ? null : Number(gananciaPorcentaje),
         precio: Number(precio),
@@ -197,6 +199,15 @@ export default function NuevoProductoPage() {
               onChange={(e) => setNombre(e.target.value)}
               className="input"
               placeholder="Gorra vintage lavada"
+            />
+          </Campo>
+
+          <Campo label="Marca">
+            <input
+              value={marca}
+              onChange={(e) => setMarca(e.target.value.slice(0, 60))}
+              className="input"
+              placeholder="Ej.: Tuiti · aparece al abrir el envase en los videos y como marca de agua"
             />
           </Campo>
 
