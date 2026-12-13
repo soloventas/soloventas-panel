@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { iaConfigurada } from "@/lib/ia";
 import { falConfigurado } from "@/lib/fal";
 import { cfConfigurado } from "@/lib/cloudflare-ia";
+import { iasGratis } from "@/lib/claves-ia";
 import Asistente from "./asistente";
 import { PASOS } from "./pasos";
 
@@ -13,7 +14,8 @@ export default async function EdicionPage({
   searchParams: { producto?: string; buscar?: string; paso?: string };
 }) {
   const buscar = searchParams.buscar?.trim() || "";
-  const [cfActivo, falActivo] = await Promise.all([cfConfigurado(), falConfigurado()]);
+  const [cfActivo, falActivo, gratis] = await Promise.all([cfConfigurado(), falConfigurado(), iasGratis()]);
+  const respaldos = { groq: gratis.groq, gemini: gratis.gemini, pollinations: gratis.pollinations };
   const productos = await prisma.producto.findMany({
     where: buscar
       ? {
@@ -98,6 +100,7 @@ export default async function EdicionPage({
         pasoInicial={pasoInicial}
         cfActivo={cfActivo}
         falActivo={falActivo}
+        respaldos={respaldos}
         iaActiva={iaConfigurada()}
         productos={productos.map((p) => ({
           id: p.id,
