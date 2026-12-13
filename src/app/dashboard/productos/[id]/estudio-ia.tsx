@@ -1977,7 +1977,7 @@ export default function EstudioIA({
               </button>
               <span className="text-xs text-green-900">
                 {esDetallada
-                  ? `Edición profesional con IA (fal.ai): recorte ${dolares(COSTO_RECORTE)} + escalado ${dolares(COSTO_ESCALADO)} si la foto mide menos de ${LADO_ESCALADO} px · se cobra solo la primera vez con cada foto · tarda unos segundos`
+                  ? `Edición profesional con IA (fal.ai): recorte ${dolares(COSTO_RECORTE)} + escalado ${dolares(COSTO_ESCALADO)} si la foto mide menos de ${LADO_ESCALADO} px · se cobra solo la primera vez con cada foto · gratis si subiste la foto ya sin fondo (PNG) · tarda unos segundos`
                   : "Gratis · tarda unos segundos"}
               </span>
             </div>
