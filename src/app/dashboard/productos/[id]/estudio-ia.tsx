@@ -28,6 +28,7 @@ import { upload } from "@vercel/blob/client";
 import FichaForm from "./ficha-form";
 import { type DatosFichaFoto } from "@/lib/ficha-foto";
 import { armarPublicidad, publicidadDesdeFicha, separarColores } from "@/lib/publicidad-detallada";
+import { elegirEscena } from "@/lib/escenas";
 import { armarCollage, detallesDeDescripcion, hayTexto, ponerTextoEnFoto, type TextoFoto } from "@/lib/texto-foto";
 import { MODELOS_GRATIS } from "@/lib/cloudflare-ia";
 import {
@@ -844,12 +845,18 @@ export default function EstudioIA({
         // Cada color lleva la foto que se le eligió, nunca una por orden.
         const colores = separarColores(datos.colores);
         const piezas = await armarPublicidad(
-          publicidadDesdeFicha(datos, marcaProducto),
+          // La escena de estudio sale de lo que es el producto (nombre y descripción).
+          { ...publicidadDesdeFicha(datos, marcaProducto), escena: elegirEscena(`${producto} ${descripcion} ${datos.titulo}`) },
           seleccionadas[0].url,
-          colores.map((c) => seleccionadas.find((f) => f.id === fotosColorFicha[c])?.url || null)
+          colores.map((c) => seleccionadas.find((f) => f.id === fotosColorFicha[c])?.url || null),
+          { ignorar: [producto, marcaProducto] }
         );
         if (piezas.problemas.length) {
           throw new Error(`Antes de guardar, corregí esto: ${piezas.problemas.join(" ")}`);
+        }
+        // Foto algo chica u ortografía sin revisar: se avisa y se decide antes de guardar.
+        if (piezas.avisos.length && !window.confirm(`${piezas.avisos.join("\n\n")}\n\n¿Guardar la foto detallada igual?`)) {
+          throw new Error(piezas.avisos.join(" "));
         }
         for (const formato of ["feed", "historia"] as const) {
           const form = new FormData();
