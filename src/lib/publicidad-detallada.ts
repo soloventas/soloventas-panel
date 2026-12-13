@@ -18,6 +18,19 @@ import { marcaDeAgua } from "./marca-agua";
 import { rangoTalles } from "./estudio";
 import { detallesDeDescripcion } from "./texto-foto";
 import {
+  buscarEscena,
+  dibujarMesa,
+  dibujarPared,
+  elegirEscena,
+  iluminarProducto,
+  reflejo,
+  sombraDeContacto,
+  type Escena,
+  type EscenaId,
+} from "./escenas";
+import { escalarNitido, revisarResolucion, type CalidadFoto } from "./escalado";
+import { revisarOrtografia, textoDeFalta, type TextoARevisar } from "./ortografia";
+import {
   COLORES,
   FUENTE,
   PALETAS,
@@ -44,6 +57,8 @@ export type DatosPublicidad = {
   origen: string;
   web: string;
   paleta: PaletaId;
+  // Escena de estudio del fondo (mesada, luz y sombra). "auto" = según el producto.
+  escena: EscenaId;
   // Marca de agua sobre la foto (la marca del producto). Vacío = sin marca de agua.
   marcaAgua: string;
 };
@@ -121,6 +136,9 @@ export function publicidadDesdeProducto(p: ProductoParaPublicidad): DatosPublici
       ? "Elegí tu color favorito"
       : "Pedilo hoy";
 
+  // La escena y sus colores se eligen por lo que es el producto (una cafetera va
+  // en una mesada oscura con luz cálida; la ropa, en un estudio claro).
+  const escena = buscarEscena(elegirEscena(`${p.nombre} ${p.descripcion || ""}`), "");
   return {
     titular: p.nombre.trim(),
     frase: "",
@@ -132,7 +150,8 @@ export function publicidadDesdeProducto(p: ProductoParaPublicidad): DatosPublici
     cierre,
     origen: "",
     web: WEB_TIENDA,
-    paleta: "violeta",
+    paleta: escena.paleta,
+    escena: escena.id,
     marcaAgua: (p.marca || "").trim(),
   };
 }
@@ -155,8 +174,26 @@ export function publicidadDesdeFicha(f: DatosFichaFoto, marcaAgua = ""): DatosPu
     origen: "",
     web: WEB_TIENDA,
     paleta: f.paleta,
+    escena: elegirEscena([f.titulo, f.frase, ...f.beneficios.map((b) => `${b.titulo} ${b.texto}`)].join(" ")),
     marcaAgua: marcaAgua.trim(),
   };
+}
+
+// Textos del aviso que se revisan antes de armarlo (con el nombre de cada campo).
+export function textosParaRevisar(d: DatosPublicidad): TextoARevisar[] {
+  return [
+    { campo: "Titular", texto: d.titular },
+    { campo: "Frase destacada", texto: d.frase },
+    { campo: "Talles", texto: d.talles },
+    ...d.beneficios.flatMap((b, i) => [
+      { campo: `Beneficio ${i + 1} · título`, texto: b.titulo },
+      { campo: `Beneficio ${i + 1} · detalle`, texto: b.texto },
+    ]),
+    { campo: "Recuadro · pregunta", texto: d.cajaTitulo },
+    { campo: "Recuadro · respuesta", texto: d.cajaTexto },
+    { campo: "Frase de cierre", texto: d.cierre },
+    { campo: "Origen", texto: d.origen },
+  ].filter((t) => t.texto.trim());
 }
 
 // Control de "Elegí la tuya": o todos los colores llevan su foto o ninguno, y
@@ -358,7 +395,9 @@ const FORMATOS: Record<FormatoPublicidad, Formato> = {
 
 // --- Pieza: titular en dos colores -------------------------------------------
 
-function titular(ctx: Ctx, t: string, f: Formato, p: Paleta, y: number, problemas: string[]) {
+function titular(ctx: Ctx, t: string, f: Formato, p0: Paleta, y: number, problemas: string[], oscuro = false) {
+  // Sobre una escena oscura, la primera parte del titular va en blanco.
+  const p = oscuro ? { ...p0, fuerte: "#ffffff" } : p0;
   const palabras = t.trim().toUpperCase().split(/\s+/).filter(Boolean);
   if (!palabras.length) return y;
   const corte = palabras.length === 1 ? 1 : Math.ceil(palabras.length / 2);
@@ -389,12 +428,12 @@ function titular(ctx: Ctx, t: string, f: Formato, p: Paleta, y: number, problema
 
 // --- Pieza: talles y frase destacada en "chips" -------------------------------
 
-function chips(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, y: number, problemas: string[]) {
+function chips(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, y: number, problemas: string[], oscuro = false) {
   const ancho = f.W - f.M * 2;
   const items: { t: string; fondo: string; nombre: string }[] = [];
   const talles = d.talles.trim();
   if (talles) items.push({ t: /talle/i.test(talles) ? talles.toUpperCase() : `TALLES ${talles.toUpperCase()}`, fondo: p.acento, nombre: "Los talles" });
-  if (d.frase.trim()) items.push({ t: d.frase.trim().toUpperCase(), fondo: p.fuerte, nombre: "La frase destacada" });
+  if (d.frase.trim()) items.push({ t: d.frase.trim().toUpperCase(), fondo: oscuro ? "rgba(255,255,255,0.16)" : p.fuerte, nombre: "La frase destacada" });
   if (!items.length) return y;
 
   const padX = f.chip * 0.8;
@@ -445,7 +484,9 @@ function beneficiosValidos(d: DatosPublicidad) {
   return d.beneficios.filter((b) => b.titulo.trim() || b.texto.trim()).slice(0, 3);
 }
 
-function beneficios(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, y: number, dibujar: boolean, problemas: string[]) {
+function beneficios(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, y: number, dibujar: boolean, problemas: string[], oscuro = false) {
+  const colorTitulo = oscuro ? "#ffffff" : p.fuerte;
+  const colorDetalle = oscuro ? "rgba(255,255,255,0.82)" : "#374151";
   const bens = beneficiosValidos(d);
   if (!bens.length) return 0;
   const gap = 22;
@@ -467,10 +508,11 @@ function beneficios(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, y: numb
     alto = Math.max(alto, altoCol);
     if (!dibujar) return;
     let ty = fila ? y + Math.max(0, (r * 2 - altoTextos) / 2) : y + r * 2 + 12;
-    if (fila) icono(ctx, i, x + r, y + r, r, i % 2 === 1 ? p.acento : p.fuerte);
-    else icono(ctx, i, x + colW / 2, y + r, r, i % 2 === 1 ? p.acento : p.fuerte);
-    if (tit) ty = escribir(ctx, tit, tx, ty, tw, p.fuerte, alinear, 1.08) + (det ? 6 : 0);
-    if (det) escribir(ctx, det, tx, ty, tw, "#374151", alinear, 1.22);
+    const colorIcono = oscuro || i % 2 === 1 ? p.acento : p.fuerte;
+    if (fila) icono(ctx, i, x + r, y + r, r, colorIcono);
+    else icono(ctx, i, x + colW / 2, y + r, r, colorIcono);
+    if (tit) ty = escribir(ctx, tit, tx, ty, tw, colorTitulo, alinear, 1.08) + (det ? 6 : 0);
+    if (det) escribir(ctx, det, tx, ty, tw, colorDetalle, alinear, 1.22);
   });
   return alto;
 }
@@ -675,37 +717,51 @@ function colocarProducto(iw: number, ih: number, zona: Rect, evitar: Rect[], aba
   return { x: zona.x + (zona.w - w) / 2, y: abajo ? zona.y + zona.h - h : zona.y + (zona.h - h) / 2, w, h };
 }
 
-function heroe(ctx: Ctx, foto: Foto, original: HTMLImageElement, zona: Rect, f: Formato, p: Paleta, evitar: Rect[]) {
-  if (foto.recortada) {
-    // Luz de estudio detrás del producto.
-    const cx = zona.x + zona.w / 2;
-    const cy = zona.y + zona.h * 0.52;
-    const R = Math.max(zona.w, zona.h) * 0.62;
-    const g = ctx.createRadialGradient(cx, cy, R * 0.05, cx, cy, R);
-    g.addColorStop(0, "rgba(255,255,255,0.95)");
-    g.addColorStop(0.55, alfa(p.acento, 0.1));
-    g.addColorStop(1, alfa(p.acento, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(zona.x, zona.y, zona.w, zona.h);
+const BORDE_TARJETA = 10;
 
+// Dónde va el producto dentro de su zona (se calcula antes de dibujar el fondo,
+// así la luz de la escena y la mesada quedan justo detrás y debajo de él).
+function lugarProducto(foto: Foto, zona: Rect, f: Formato, evitar: Rect[]): Rect {
+  if (foto.recortada) {
     const area = { x: f.M, y: zona.y + 24, w: f.W - f.M * 2, h: zona.h - 54 };
-    const r = colocarProducto(foto.w, foto.h, area, evitar, true);
+    return colocarProducto(foto.w, foto.h, area, evitar, true);
+  }
+  const area = { x: f.M, y: zona.y + 28, w: f.W - f.M * 2, h: zona.h - 56 };
+  return colocarProducto(foto.w + BORDE_TARJETA * 2, foto.h + BORDE_TARJETA * 2, area, evitar, false);
+}
+
+// Cuántas veces se agranda la foto en el aviso (para la mejora y el aviso de resolución).
+function factorDeAgrandado(foto: Foto, r: Rect) {
+  const w = foto.recortada ? r.w : r.w - BORDE_TARJETA * 2;
+  return w / foto.w;
+}
+
+function heroe(ctx: Ctx, foto: Foto, original: HTMLImageElement, zona: Rect, r: Rect, p: Paleta, e: Escena) {
+  if (foto.recortada) {
+    if (e.id === "color") {
+      // Estilo anterior: luz blanca con un toque del color del aviso.
+      const cx = zona.x + zona.w / 2;
+      const cy = zona.y + zona.h * 0.52;
+      const R = Math.max(zona.w, zona.h) * 0.62;
+      const g = ctx.createRadialGradient(cx, cy, R * 0.05, cx, cy, R);
+      g.addColorStop(0, "rgba(255,255,255,0.95)");
+      g.addColorStop(0.55, alfa(p.acento, 0.1));
+      g.addColorStop(1, alfa(p.acento, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(zona.x, zona.y, zona.w, zona.h);
+    }
+    // Foto mejorada (si es chica se agranda con nitidez) y con la luz de la escena.
+    const nitida = escalarNitido(foto.fuente, foto.w, foto.h, r.w, r.h);
+    const fuente = iluminarProducto(nitida as HTMLCanvasElement, e);
     const base = r.y + r.h;
+    sombraDeContacto(ctx, r.x + r.w / 2, base, r.w, e);
+    reflejo(ctx, fuente, r.x, base, r.w, r.h, e);
     ctx.save();
-    const s = ctx.createRadialGradient(r.x + r.w / 2, base, 4, r.x + r.w / 2, base, r.w * 0.6);
-    s.addColorStop(0, "rgba(25,15,10,0.32)");
-    s.addColorStop(1, "rgba(25,15,10,0)");
-    ctx.fillStyle = s;
-    ctx.beginPath();
-    ctx.ellipse(r.x + r.w / 2, base, r.w * 0.6, Math.max(18, r.h * 0.04), 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.2)";
-    ctx.shadowBlur = 40;
-    ctx.shadowOffsetY = 16;
+    ctx.shadowColor = `rgba(0,0,0,${e.oscuro ? 0.45 : 0.18})`;
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 8;
     ctx.filter = "contrast(1.05) saturate(1.08) brightness(1.03)";
-    ctx.drawImage(foto.fuente, r.x, r.y, r.w, r.h);
+    ctx.drawImage(fuente, r.x, r.y, r.w, r.h);
     ctx.restore();
     return;
   }
@@ -722,19 +778,20 @@ function heroe(ctx: Ctx, foto: Foto, original: HTMLImageElement, zona: Rect, f: 
   ctx.filter = "blur(34px) saturate(1.15) brightness(1.04)";
   ctx.drawImage(original, zona.x + (zona.w - bw) / 2, zona.y + (zona.h - bh) / 2, bw, bh);
   ctx.filter = "none";
-  ctx.fillStyle = "rgba(255,255,255,0.22)";
+  ctx.fillStyle = e.oscuro ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.22)";
   ctx.fillRect(zona.x, zona.y, zona.w, zona.h);
   ctx.restore();
 
-  const borde = 10;
-  const area = { x: f.M, y: zona.y + 28, w: f.W - f.M * 2, h: zona.h - 56 };
-  const r = colocarProducto(foto.w + borde * 2, foto.h + borde * 2, area, evitar, false);
+  const borde = BORDE_TARJETA;
+  const iw = r.w - borde * 2;
+  const ih = r.h - borde * 2;
+  const nitida = escalarNitido(foto.fuente, foto.w, foto.h, iw, ih);
   tarjeta(ctx, r, 26, "#ffffff");
   ctx.save();
-  redondeado(ctx, r.x + borde, r.y + borde, r.w - borde * 2, r.h - borde * 2, 18);
+  redondeado(ctx, r.x + borde, r.y + borde, iw, ih, 18);
   ctx.clip();
   ctx.filter = "contrast(1.05) saturate(1.08) brightness(1.03)";
-  ctx.drawImage(foto.fuente, r.x + borde, r.y + borde, r.w - borde * 2, r.h - borde * 2);
+  ctx.drawImage(nitida, r.x + borde, r.y + borde, iw, ih);
   ctx.restore();
 }
 
@@ -750,14 +807,26 @@ function nuevoLienzo(w: number, h: number) {
   return { c, ctx };
 }
 
-function dibujarAviso(formato: FormatoPublicidad, d: DatosPublicidad, foto: Foto, original: HTMLImageElement, imgs: (HTMLImageElement | null)[], p: Paleta, problemas: string[]) {
+function dibujarAviso(
+  formato: FormatoPublicidad,
+  d: DatosPublicidad,
+  foto: Foto,
+  original: HTMLImageElement,
+  imgs: (HTMLImageElement | null)[],
+  p: Paleta,
+  e: Escena,
+  problemas: string[]
+) {
   const f = FORMATOS[formato];
   const { c, ctx } = nuevoLienzo(f.W, f.H);
-  fondo(ctx, f.W, f.H, p);
+  const oscuro = e.oscuro;
+  const conChips = Boolean(d.talles.trim() || d.frase.trim());
 
-  // Arriba: titular y chips.
-  let y = titular(ctx, d.titular, f, p, f.arriba, problemas);
-  if (d.talles.trim() || d.frase.trim()) y = chips(ctx, d, f, p, y + Math.round(16 * f.e), problemas);
+  // Primero se mide lo de arriba (titular y chips) en un lienzo aparte, para
+  // saber dónde va el producto antes de pintar la escena.
+  const borrador = nuevoLienzo(1, 1).ctx;
+  let y = titular(borrador, d.titular, f, p, f.arriba, [], oscuro);
+  if (conChips) y = chips(borrador, d, f, p, y + Math.round(16 * f.e), [], oscuro);
 
   // Abajo: franja y beneficios (primero se miden; lo que queda es del producto).
   const altoFranja = franja(ctx, d, f, p, false, []);
@@ -775,7 +844,20 @@ function dibujarAviso(formato: FormatoPublicidad, d: DatosPublicidad, foto: Foto
   const rCaja = caja ? { x: f.W - f.M - caja.w, y: zona.y + margen, w: caja.w, h: caja.h } : null;
   const rCols = cols ? { x: f.M, y: zona.y + zona.h - cols.h - margen, w: cols.w, h: cols.h } : null;
 
-  heroe(ctx, foto, original, zona, f, p, [rCaja, rCols].filter(Boolean) as Rect[]);
+  const r = lugarProducto(foto, zona, f, [rCaja, rCols].filter(Boolean) as Rect[]);
+
+  // Escena: pared con la luz detrás del producto y la mesada donde se apoya.
+  if (e.id === "color") fondo(ctx, f.W, f.H, p);
+  else dibujarPared(ctx, f.W, f.H, e, { x: r.x + r.w / 2, y: r.y + r.h * 0.4, r: Math.max(r.w, r.h) * 0.95 });
+  if (foto.recortada && e.mesa) {
+    dibujarMesa(ctx, f.W, r.y + r.h - Math.max(36, r.h * 0.12), f.H, e, r.x + r.w / 2);
+  }
+
+  // Arriba: titular y chips (ahora sí, sobre la escena).
+  const yTitular = titular(ctx, d.titular, f, p, f.arriba, problemas, oscuro);
+  if (conChips) chips(ctx, d, f, p, yTitular + Math.round(16 * f.e), problemas, oscuro);
+
+  heroe(ctx, foto, original, zona, r, p, e);
   // Marca de agua sobre la foto (debajo de las etiquetas, que quedan limpias):
   // la marca repetida tenue en diagonal y el sello "© MARCA" abajo a la derecha.
   if (d.marcaAgua.trim()) {
@@ -788,14 +870,14 @@ function dibujarAviso(formato: FormatoPublicidad, d: DatosPublicidad, foto: Foto
   if (caja && rCaja) caja.dibujar(rCaja.x, rCaja.y);
   if (cols && rCols) cols.dibujar(rCols.x, rCols.y);
 
-  if (altoBen) beneficios(ctx, d, f, p, yBen, true, problemas);
+  if (altoBen) beneficios(ctx, d, f, p, yBen, true, problemas, oscuro);
   franja(ctx, d, f, p, true, problemas);
 
   // El producto tiene que dominar: su zona ocupa (casi) la mitad del aviso o más.
   if (zona.h * zona.w < f.W * f.H * 0.46) {
     problemas.push("Hay demasiado texto y el producto queda chico: acortá el titular, los beneficios o la frase.");
   }
-  return c;
+  return { lienzo: c, factor: factorDeAgrandado(foto, r) };
 }
 
 function aBlob(c: HTMLCanvasElement): Promise<Blob> {
@@ -805,19 +887,33 @@ function aBlob(c: HTMLCanvasElement): Promise<Blob> {
 }
 
 export type ResultadoPublicidad = Record<FormatoPublicidad, Blob> & {
-  // Lo que hay que corregir antes de guardar (textos que no entran, colores sin su foto).
+  // Lo que hay que corregir antes de guardar (faltas de ortografía, textos que no
+  // entran, colores sin su foto, foto demasiado chica).
   problemas: string[];
+  // Avisos que no impiden guardar (foto algo chica, ortografía sin revisar).
+  avisos: string[];
+  // Escena usada (útil cuando se eligió "auto").
+  escena: Escena;
 };
 
 // Arma el feed y la historia con la foto principal y (opcional) la foto de cada
-// color, en el mismo orden que d.colores.
+// color, en el mismo orden que d.colores. `ignorar`: marcas y nombres propios
+// que la revisión de ortografía no tiene que marcar.
 export async function armarPublicidad(
   d: DatosPublicidad,
   fotoPrincipal: string,
-  fotosColores: (string | null)[] = []
+  fotosColores: (string | null)[] = [],
+  opciones: { ignorar?: string[] } = {}
 ): Promise<ResultadoPublicidad> {
   if (!d.titular.trim()) throw new Error("Falta el titular (marca o nombre del producto).");
   const p = PALETAS.find((x) => x.id === d.paleta) || PALETAS[0];
+  const e = buscarEscena(d.escena || "auto", [d.titular, d.frase, ...d.beneficios.map((b) => `${b.titulo} ${b.texto}`)].join(" "));
+  const avisos: string[] = [];
+
+  // 1. Ortografía, antes de armar: cada falta con su corrección sugerida.
+  const ignorar = [d.marcaAgua, ...(opciones.ignorar || [])].filter(Boolean);
+  const ortografia = revisarOrtografia(textosParaRevisar(d), ignorar);
+
   const problemas = revisarColores(d.colores, fotosColores);
   const original = await cargarImagen(fotoPrincipal);
   const imgs = await Promise.all(
@@ -829,8 +925,23 @@ export async function armarPublicidad(
     ? { fuente: recorte, w: recorte.width, h: recorte.height, recortada: true }
     : { fuente: original, w: original.naturalWidth, h: original.naturalHeight, recortada: false };
 
-  const feed = dibujarAviso("feed", d, foto, original, imgs, p, problemas);
-  const historia = dibujarAviso("historia", d, foto, original, imgs, p, problemas);
-  const [bf, bh] = await Promise.all([aBlob(feed), aBlob(historia)]);
-  return { feed: bf, historia: bh, problemas: Array.from(new Set(problemas)) };
+  const feed = dibujarAviso("feed", d, foto, original, imgs, p, e, problemas);
+  const historia = dibujarAviso("historia", d, foto, original, imgs, p, e, problemas);
+
+  // 2. Resolución: si la foto es chica se mejoró al dibujarla; acá se avisa.
+  const calidad: CalidadFoto = {
+    ancho: original.naturalWidth,
+    alto: original.naturalHeight,
+    factor: Math.max(feed.factor, historia.factor),
+  };
+  const [problemaFoto, avisoFoto] = revisarResolucion(calidad);
+  if (problemaFoto) problemas.unshift(problemaFoto);
+  if (avisoFoto) avisos.push(avisoFoto);
+
+  const revision = await ortografia;
+  if (!revision.ok) avisos.push("No se pudo revisar la ortografía (el revisor no respondió): leé los textos con atención antes de guardar.");
+  problemas.unshift(...revision.faltas.map(textoDeFalta));
+
+  const [bf, bh] = await Promise.all([aBlob(feed.lienzo), aBlob(historia.lienzo)]);
+  return { feed: bf, historia: bh, problemas: Array.from(new Set(problemas)), avisos, escena: e };
 }
