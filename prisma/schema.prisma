@@ -219,6 +219,19 @@ model IntegracionRed {
   updatedAt   DateTime  @updatedAt
 }
 
+// "Buscar clientes": personas que el supervisor eligió seguir a mano en
+// Instagram (máximo 30 por día). El panel no sigue a nadie solo: solo lleva la
+// lista para no repetir y no pasarse del límite.
+model Prospecto {
+  id        String    @id @default(cuid())
+  usuario   String    @unique // sin @, en minúsculas
+  origen    String? // hashtag o competidor donde se lo encontró
+  nota      String?
+  estado    String    @default("PENDIENTE") // PENDIENTE | SEGUIDO | DESCARTADO
+  seguidoEn DateTime?
+  createdAt DateTime  @default(now())
+}
+
 enum FormatoPublicacion {
   FOTO
   CARRUSEL
