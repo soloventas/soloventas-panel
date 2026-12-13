@@ -6,7 +6,93 @@ import { useRouter } from "next/navigation";
 // Paso 1 de Edición: conectar las IAs una sola vez y quedan conectadas.
 // - Cloudflare (gratis): obligatoria para hacer fotos con IA.
 // - fal.ai (paga por uso): opcional, para videos con una persona y fotos premium.
-type Proveedor = "cloudflare" | "fal";
+type Proveedor = "cloudflare" | "fal" | "groq" | "gemini" | "pollinations";
+
+export type IAsRespaldo = { groq: boolean; gemini: boolean; pollinations: boolean };
+
+// IA gratis de respaldo: cuando se termina el cupo de una, el panel usa la siguiente.
+const RESPALDOS: {
+  id: "groq" | "gemini" | "pollinations";
+  titulo: string;
+  descripcion: string;
+  pasos: { texto: string; url: string; resto: string }[];
+  placeholder: string;
+  entrar: string;
+}[] = [
+  {
+    id: "groq",
+    titulo: "Groq",
+    descripcion:
+      "Respaldo para los textos de la foto detallada: si Cloudflare se queda sin cupo, escribe Groq. Cuenta gratis, sin tarjeta.",
+    pasos: [
+      { texto: "Creá la cuenta gratis en", url: "https://console.groq.com", resto: "(entrás con Google)." },
+      { texto: "Andá a", url: "https://console.groq.com/keys", resto: "→ Create API Key, y copiá la clave (empieza con gsk_)." },
+    ],
+    placeholder: "Clave de Groq (gsk_...)",
+    entrar: "https://console.groq.com",
+  },
+  {
+    id: "gemini",
+    titulo: "Gemini (Google)",
+    descripcion:
+      "Segundo respaldo para los textos: si Cloudflare y Groq se quedan sin cupo, escribe Gemini. Cuenta gratis, sin tarjeta.",
+    pasos: [
+      { texto: "Entrá con tu cuenta de Google a", url: "https://aistudio.google.com/apikey", resto: "→ Create API key." },
+      { texto: "Copiá la clave (empieza con AIza) y pegala acá.", url: "", resto: "" },
+    ],
+    placeholder: "Clave de Gemini (AIza...)",
+    entrar: "https://aistudio.google.com/apikey",
+  },
+  {
+    id: "pollinations",
+    titulo: "Pollinations",
+    descripcion:
+      "Respaldo para las fotos con IA: si Cloudflare se queda sin cupo, la foto la hace Pollinations con el mismo modelo. Cuántas fotos gratis da depende del saldo gratis de tu cuenta (lo ves en su página).",
+    pasos: [
+      { texto: "Creá la cuenta gratis en", url: "https://enter.pollinations.ai", resto: "(entrás con GitHub o Google)." },
+      { texto: "En", url: "https://enter.pollinations.ai/keys", resto: "creá una clave secreta (empieza con sk_) y copiala." },
+    ],
+    placeholder: "Clave secreta de Pollinations (sk_...)",
+    entrar: "https://enter.pollinations.ai",
+  },
+];
+
+function TarjetaRespaldo({ r, conectada }: { r: (typeof RESPALDOS)[number]; conectada: boolean }) {
+  const [clave, setClave] = useState("");
+  return (
+    <Tarjeta
+      proveedor={r.id}
+      titulo={r.titulo}
+      etiqueta="Gratis · respaldo"
+      descripcion={r.descripcion}
+      conectada={conectada}
+      puedeGuardar={Boolean(clave.trim())}
+      datos={{ token: clave }}
+      enlaces={[{ texto: "🔑 Entrar a mi cuenta", url: r.entrar }]}
+    >
+      <ol className="text-xs text-gray-700 list-decimal pl-4 flex flex-col gap-1">
+        {r.pasos.map((p) => (
+          <li key={p.texto}>
+            {p.texto}{" "}
+            {p.url && (
+              <a href={p.url} target="_blank" rel="noreferrer" className="underline">
+                {p.url.replace("https://", "")}
+              </a>
+            )}{" "}
+            {p.resto}
+          </li>
+        ))}
+      </ol>
+      <Campo
+        value={clave}
+        onChange={(e) => setClave(e.target.value)}
+        type="password"
+        autoComplete="off"
+        placeholder={r.placeholder}
+      />
+    </Tarjeta>
+  );
+}
 
 function Campo(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
@@ -158,7 +244,15 @@ function Tarjeta({
   );
 }
 
-export default function ConectarIAs({ cf, fal }: { cf: boolean; fal: boolean }) {
+export default function ConectarIAs({
+  cf,
+  fal,
+  respaldos = { groq: false, gemini: false, pollinations: false },
+}: {
+  cf: boolean;
+  fal: boolean;
+  respaldos?: IAsRespaldo;
+}) {
   const [cuenta, setCuenta] = useState("");
   const [token, setToken] = useState("");
   const [claveFal, setClaveFal] = useState("");
@@ -218,6 +312,20 @@ export default function ConectarIAs({ cf, fal }: { cf: boolean; fal: boolean }) 
           placeholder="Token de Workers AI"
         />
       </Tarjeta>
+
+      <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 flex flex-col gap-2">
+        <div>
+          <p className="text-sm font-semibold text-navy">IA gratis de respaldo (opcional)</p>
+          <p className="text-xs text-gray-600">
+            Cuando a una IA gratis se le termina el cupo del día, el panel pasa sola a la siguiente:
+            textos Cloudflare → Groq → Gemini, y fotos Cloudflare → Pollinations. Cuantas más
+            conectes, más difícil es quedarte sin IA gratis. Cada una renueva su cupo todos los días.
+          </p>
+        </div>
+        {RESPALDOS.map((r) => (
+          <TarjetaRespaldo key={r.id} r={r} conectada={respaldos[r.id]} />
+        ))}
+      </div>
 
       <Tarjeta
         proveedor="fal"
