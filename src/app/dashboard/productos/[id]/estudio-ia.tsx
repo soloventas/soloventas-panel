@@ -29,6 +29,7 @@ import FichaForm from "./ficha-form";
 import { type DatosFichaFoto } from "@/lib/ficha-foto";
 import { armarPublicidad, publicidadDesdeFicha, separarColores } from "@/lib/publicidad-detallada";
 import { elegirEscena } from "@/lib/escenas";
+import { textoDeFalta } from "@/lib/ortografia";
 import { armarCollage, detallesDeDescripcion, hayTexto, ponerTextoEnFoto, type TextoFoto } from "@/lib/texto-foto";
 import { MODELOS_GRATIS } from "@/lib/cloudflare-ia";
 import {
@@ -854,9 +855,16 @@ export default function EstudioIA({
         if (piezas.problemas.length) {
           throw new Error(`Antes de guardar, corregí esto: ${piezas.problemas.join(" ")}`);
         }
-        // Foto algo chica u ortografía sin revisar: se avisa y se decide antes de guardar.
-        if (piezas.avisos.length && !window.confirm(`${piezas.avisos.join("\n\n")}\n\n¿Guardar la foto detallada igual?`)) {
-          throw new Error(piezas.avisos.join(" "));
+        // Foto algo chica, ortografía sin revisar o sugerencias de ortografía: se
+        // muestran y vos decidís si guardar así (no bloquean).
+        const avisos = [
+          ...piezas.avisos,
+          ...(piezas.sugerencias.length
+            ? [`Sugerencias de ortografía (podés ignorarlas):\n${piezas.sugerencias.map((f) => `• ${textoDeFalta(f)}`).join("\n")}`]
+            : []),
+        ];
+        if (avisos.length && !window.confirm(`${avisos.join("\n\n")}\n\n¿Guardar la foto detallada así?`)) {
+          throw new Error("No se guardó: corregí los textos y volvé a crearla.");
         }
         for (const formato of ["feed", "historia"] as const) {
           const form = new FormData();
