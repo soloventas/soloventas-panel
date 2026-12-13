@@ -3,8 +3,8 @@
 //   concordancia en español.
 // - Acá mismo: una regla propia para "15 NIVEL" -> "15 NIVELES" (número + sustantivo
 //   en singular), que funciona aunque LanguageTool no responda.
-// Los errores se avisan con la corrección sugerida; el aviso no se guarda hasta
-// corregirlos.
+// Son sugerencias con la corrección propuesta: se muestran, pero no impiden
+// guardar. El usuario puede ignorarlas y dejar el texto como quiera.
 
 export type TextoARevisar = { campo: string; texto: string };
 export type Falta = { campo: string; error: string; sugerencia: string; mensaje: string };
@@ -16,6 +16,25 @@ const NO_PLURAL = new Set(
     "tras", "más", "mas", "menos", "watt", "volt", "bar", "rpm", "pack", "en", "por", "con", "sin", "del",
   ].map((p) => p.toLowerCase())
 );
+
+// Palabras sueltas de un texto, en minúscula y sin tildes ("EVU BARISTA®" ->
+// ["evu", "barista"]). Sirve para comparar sin importar mayúsculas, tildes ni signos.
+export function palabras(t: string) {
+  return t
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9ñ]+/)
+    .filter(Boolean);
+}
+
+// ¿La falta es una marca o una palabra del nombre del producto? Entonces no se
+// marca nunca, aparezca donde aparezca y esté escrita como esté.
+export function esIgnorada(error: string, ignorar: string[]) {
+  const ign = new Set(ignorar.flatMap(palabras));
+  const ps = palabras(error);
+  return ps.length > 0 && ps.some((p) => ign.has(p));
+}
 
 function plural(p: string) {
   const mayus = p === p.toUpperCase();
@@ -33,7 +52,7 @@ function plural(p: string) {
 
 // Regla propia: "15 nivel", "3 velocidad", "2 modo" -> plural.
 export function faltasDeNumero(textos: TextoARevisar[], ignorar: string[] = []): Falta[] {
-  const ign = new Set(ignorar.map((p) => p.toLowerCase()));
+  const ign = new Set(ignorar.flatMap(palabras));
   const faltas: Falta[] = [];
   // Palabra completa (con tildes): no se usa \b porque no reconoce letras acentuadas.
   const re = /(^|[^\d.,])(\d+)\s+([A-Za-zÁÉÍÓÚÑÜáéíóúñü]{3,})(?![A-Za-zÁÉÍÓÚÑÜáéíóúñü])/g;
@@ -44,7 +63,7 @@ export function faltasDeNumero(textos: TextoARevisar[], ignorar: string[] = []):
       const n = Number(m[2]);
       const palabra = m[3];
       const l = palabra.toLowerCase();
-      if (n < 2 || /s$/i.test(palabra) || NO_PLURAL.has(l) || ign.has(l)) continue;
+      if (n < 2 || /s$/i.test(palabra) || NO_PLURAL.has(l) || palabras(palabra).some((p) => ign.has(p))) continue;
       faltas.push({
         campo: t.campo,
         error: `${m[2]} ${palabra}`,
@@ -78,9 +97,12 @@ export async function revisarOrtografia(
   } catch {
     ok = false;
   }
-  // Sin repetir la misma falta (la regla propia y LanguageTool pueden coincidir).
+  // Sin repetir la misma falta (la regla propia y LanguageTool pueden coincidir)
+  // y nunca la marca ni las palabras del nombre del producto (se filtra también
+  // acá, por si el servidor no lo hizo).
   const vistas = new Set<string>();
   const faltas = [...externas, ...propias].filter((f) => {
+    if (esIgnorada(f.error, ignorar)) return false;
     const k = `${f.campo}|${f.error.toLowerCase()}`;
     if (vistas.has(k)) return false;
     vistas.add(k);
