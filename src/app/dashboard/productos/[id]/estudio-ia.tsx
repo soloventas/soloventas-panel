@@ -377,6 +377,8 @@ export default function EstudioIA({
   const [copiado, setCopiado] = useState<number | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
+  // Qué IA de respaldo hizo las fotos cuando Cloudflare no tenía cupo (informativo).
+  const [respaldo, setRespaldo] = useState("");
   const [trabajos, setTrabajos] = useState<Trabajo[]>([]);
   const listosAntes = useRef<Set<string>>(new Set());
   const inicializado = useRef(false);
@@ -763,6 +765,7 @@ export default function EstudioIA({
       } else if (hayTexto(textoFoto)) {
         await escribirTexto(ids, textoFoto);
       }
+      if (data.respaldo) setRespaldo(data.respaldo);
       if (data.aviso) throw new Error(data.aviso);
       }
       if (juntarDespues && paraJuntar.length > 1) {
@@ -1027,6 +1030,7 @@ export default function EstudioIA({
       const r = await fetch("/api/ia/gratis", { method: "POST", body: form });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "La IA gratis no pudo generar más opciones.");
+      if (data.respaldo) setRespaldo(data.respaldo);
       if (data.aviso) setError(data.aviso);
       await cargarTrabajos();
       await onNuevos();
@@ -2140,6 +2144,11 @@ export default function EstudioIA({
               )}
             </div>
           )}
+          {respaldo && (
+            <p className="text-sm rounded-md border border-sky-200 bg-sky-50 text-sky-800 px-3 py-2">
+              ℹ️ {respaldo}
+            </p>
+          )}
           {error && <p className="text-sm text-red-600">{error}</p>}
           <Navegacion
             onAtras={() => irA(5)}
@@ -2248,6 +2257,11 @@ export default function EstudioIA({
           {hayPendientes && (
             <p className="text-sm text-amber-700">
               La IA está trabajando. Esta pantalla se actualiza sola cuando termina.
+            </p>
+          )}
+          {respaldo && (
+            <p className="text-sm rounded-md border border-sky-200 bg-sky-50 text-sky-800 px-3 py-2">
+              ℹ️ {respaldo}
             </p>
           )}
           {error && <p className="text-sm text-red-600">{error}</p>}
@@ -2470,6 +2484,11 @@ export default function EstudioIA({
             <p className="text-sm text-gray-600">
               Todavía no hay resultados para publicar. Igual podés publicar las fotos originales
               abajo.
+            </p>
+          )}
+          {respaldo && (
+            <p className="text-sm rounded-md border border-sky-200 bg-sky-50 text-sky-800 px-3 py-2">
+              ℹ️ {respaldo}
             </p>
           )}
           {error && <p className="text-sm text-red-600">{error}</p>}
