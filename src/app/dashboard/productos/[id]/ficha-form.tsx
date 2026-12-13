@@ -1,6 +1,7 @@
 "use client";
 
 import { PALETAS, type DatosFichaFoto } from "@/lib/ficha-foto";
+import { revisarColores, separarColores } from "@/lib/publicidad-detallada";
 
 // Textos de la "Foto detallada". Vienen cargados con los datos del catálogo y
 // se pueden corregir antes de armarla (o después, para rehacerla).
@@ -10,11 +11,20 @@ const campo =
 export default function FichaForm({
   datos,
   onCambio,
+  fotos = [],
+  fotosColor = {},
+  onFotosColor,
 }: {
   datos: DatosFichaFoto;
   onCambio: (d: DatosFichaFoto) => void;
+  // Fotos marcadas, para elegir cuál corresponde a cada color.
+  fotos?: { id: string; url: string; nombre?: string | null }[];
+  fotosColor?: Record<string, string>;
+  onFotosColor?: (m: Record<string, string>) => void;
 }) {
   const poner = (cambios: Partial<DatosFichaFoto>) => onCambio({ ...datos, ...cambios });
+  const colores = separarColores(datos.colores);
+  const problemasColores = revisarColores(colores, colores.map((c) => fotosColor[c] || null));
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
@@ -87,9 +97,45 @@ export default function FichaForm({
         Colores o modelos (separados por coma)
         <input value={datos.colores} onChange={(e) => poner({ colores: e.target.value.slice(0, 80) })} className={`${campo} mt-1`} placeholder="Ej.: Negro, Blanco" />
         <span className="block text-[11px] font-normal text-gray-500 mt-0.5">
-          Si marcaste más de una foto, la 2ª, 3ª y 4ª aparecen abajo con estos nombres.
+          Para mostrar miniaturas, elegí abajo la foto de cada color. Si no, salen muestras de color.
         </span>
       </label>
+      {onFotosColor && colores.length > 0 && fotos.length > 1 && (
+        <div className="flex flex-col gap-1.5">
+          {colores.map((c) => {
+            const elegida = fotos.find((f) => f.id === fotosColor[c]);
+            return (
+              <div key={c} className="flex items-center gap-2">
+                <span className="w-28 truncate text-xs text-gray-800">{c}</span>
+                <select
+                  value={fotosColor[c] || ""}
+                  onChange={(e) => onFotosColor({ ...fotosColor, [c]: e.target.value })}
+                  className={`${campo} sm:w-56`}
+                >
+                  <option value="">Muestra de color</option>
+                  {fotos.map((f, i) => (
+                    <option key={f.id} value={f.id}>
+                      Foto {i + 1}
+                      {f.nombre ? ` · ${f.nombre}` : ""}
+                    </option>
+                  ))}
+                </select>
+                {elegida && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={elegida.url} alt={c} className="h-9 w-9 rounded border border-gray-200 object-cover" />
+                )}
+              </div>
+            );
+          })}
+          {problemasColores.length > 0 && (
+            <ul className="list-disc rounded-md bg-red-50 py-2 pl-7 pr-3 text-xs text-red-700">
+              {problemasColores.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <label className="text-xs font-medium text-gray-700">

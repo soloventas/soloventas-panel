@@ -26,7 +26,8 @@ import {
 import Navegacion from "@/app/dashboard/edicion/navegacion";
 import { upload } from "@vercel/blob/client";
 import FichaForm from "./ficha-form";
-import { armarFichaDetallada, type DatosFichaFoto } from "@/lib/ficha-foto";
+import { type DatosFichaFoto } from "@/lib/ficha-foto";
+import { armarPublicidad, publicidadDesdeFicha, separarColores } from "@/lib/publicidad-detallada";
 import { armarCollage, detallesDeDescripcion, hayTexto, ponerTextoEnFoto, type TextoFoto } from "@/lib/texto-foto";
 import { MODELOS_GRATIS } from "@/lib/cloudflare-ia";
 import {
@@ -315,7 +316,7 @@ export default function EstudioIA({
   const [modoDetallada, setModoDetallada] = useState<"gemini" | "ia" | "panel">("panel");
   const [subiendo, setSubiendo] = useState(false);
   // La IA paga de la foto detallada: la económica o la mejor (Pro).
-  const [iaDetallada, setIaDetallada] = useState<"nano-banana" | "nano-banana-pro">("nano-banana");
+  const [iaDetallada] = useState<"nano-banana" | "nano-banana-pro">("nano-banana");
   const [textoPublicacion, setTextoPublicacion] = useState("");
   const [avance, setAvance] = useState<string | null>(null);
   // Detalles escritos sobre la foto por el panel (uno por renglón).
@@ -332,6 +333,8 @@ export default function EstudioIA({
     cta: "Consultanos ahora",
     paleta: "violeta",
   }));
+  // Foto de cada color en la foto detallada (color -> id de la foto), elegida a mano.
+  const [fotosColorFicha, setFotosColorFicha] = useState<Record<string, string>>({});
   // Página web de donde traer los detalles (por ejemplo, la del fabricante).
   const [paginaWeb, setPaginaWeb] = useState("");
   const [leyendoPagina, setLeyendoPagina] = useState(false);
@@ -828,17 +831,25 @@ export default function EstudioIA({
         let datos = ficha;
         if (cfActivo && textosDe !== seleccionadas[0]?.id) datos = (await escribirTextosFicha()) || ficha;
         if (!datos.titulo.trim()) throw new Error("Escribí el título de la foto detallada.");
-        const foto = await armarFichaDetallada(
-          datos,
+        // El panel dibuja el aviso con la foto real (la IA solo propone textos).
+        // Cada color lleva la foto que se le eligió, nunca una por orden.
+        const colores = separarColores(datos.colores);
+        const piezas = await armarPublicidad(
+          publicidadDesdeFicha(datos),
           seleccionadas[0].url,
-          seleccionadas.slice(1).map((f) => f.url)
+          colores.map((c) => seleccionadas.find((f) => f.id === fotosColorFicha[c])?.url || null)
         );
-        const form = new FormData();
-        form.append("datos", JSON.stringify({ accion: "collage", productoId, modelo: "ficha-navegador" }));
-        form.append("foto", foto, "foto-detallada.jpg");
-        const r = await fetch("/api/ia/gratis", { method: "POST", body: form });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(data.error || "No se pudo guardar la foto detallada.");
+        if (piezas.problemas.length) {
+          throw new Error(`Antes de guardar, corregí esto: ${piezas.problemas.join(" ")}`);
+        }
+        for (const formato of ["feed", "historia"] as const) {
+          const form = new FormData();
+          form.append("datos", JSON.stringify({ accion: "collage", productoId, modelo: `publicidad-${formato}` }));
+          form.append("foto", piezas[formato], `foto-detallada-${formato}.jpg`);
+          const r = await fetch("/api/ia/gratis", { method: "POST", body: form });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(data.error || "No se pudo guardar la foto detallada.");
+        }
       } else {
         await guardarCollage(seleccionadas.map((f) => f.url));
       }
@@ -1329,7 +1340,7 @@ export default function EstudioIA({
       {/* Paso 5 · IA */}
       {paso === 5 && esDetallada && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2">
             <TarjetaIA
               activa={modoDetallada === "panel"}
               onClick={() => setModoDetallada("panel")}
@@ -1340,44 +1351,14 @@ export default function EstudioIA({
               recomendada
               apagada={!cfActivo}
             />
-            <TarjetaIA
-              activa={modoDetallada === "gemini"}
-              onClick={() => setModoDetallada("gemini")}
-              nombre="Gratis en Gemini"
-              empresa="Google"
-              detalle="Como lo hiciste vos: un botón descarga la foto y copia la instrucción, la pegás en Gemini y subís acá el resultado."
-              etiqueta="Gratis"
-            />
-            <TarjetaIA
-              activa={modoDetallada === "ia" && iaDetallada === "nano-banana"}
-              onClick={() => {
-                setModoDetallada("ia");
-                setIaDetallada("nano-banana");
-              }}
-              nombre="Con IA · económica"
-              empresa="Nano Banana · Google Gemini"
-              detalle="Todo en tu página con un clic: la IA mira la foto, escribe los textos y arma el folleto. Vos no escribís nada."
-              etiqueta={costoTexto(buscarModelo("FOTO", "nano-banana"), "FOTO", duracion, 1)}
-              apagada={!falActivo}
-            />
-            <TarjetaIA
-              activa={modoDetallada === "ia" && iaDetallada === "nano-banana-pro"}
-              onClick={() => {
-                setModoDetallada("ia");
-                setIaDetallada("nano-banana-pro");
-              }}
-              nombre="Con IA · la mejor"
-              empresa="Nano Banana Pro · Google Gemini"
-              detalle="Igual, pero con mejor diseño y textos más prolijos. La más parecida a la app de Gemini."
-              etiqueta={costoTexto(buscarModelo("FOTO", "nano-banana-pro"), "FOTO", duracion, 1)}
-              apagada={!falActivo}
-            />
           </div>
-          {modoDetallada === "ia" && !falActivo && (
-            <p className="text-[11px] text-amber-700">
-              Para usar la IA conectá fal.ai en el Paso 1 · Conectar IAs (se paga por foto en tu cuenta de fal.ai).
-            </p>
-          )}
+          {/* Las opciones donde la IA dibujaba el folleto entero (Gemini / Nano Banana)
+              se sacaron: inventaban letras y cambiaban el producto. El aviso siempre lo
+              dibuja el panel con la foto real; la IA, como mucho, propone los textos. */}
+          <p className="text-[11px] text-gray-500">
+            El aviso siempre lo arma tu panel con la foto real del producto y textos sin faltas: la IA nunca
+            dibuja el producto ni las letras. Sale en feed (1080×1350) e historia (1080×1920).
+          </p>
           <Navegacion
             onAtras={() => irA(4)}
             onSiguiente={() => irA(6)}
@@ -1609,7 +1590,13 @@ export default function EstudioIA({
                   {leyendoPagina ? "Leyendo la página..." : "🌐 Traer detalles"}
                 </button>
               </div>
-              <FichaForm datos={ficha} onCambio={setFicha} />
+              <FichaForm
+                datos={ficha}
+                onCambio={setFicha}
+                fotos={seleccionadas}
+                fotosColor={fotosColorFicha}
+                onFotosColor={setFotosColorFicha}
+              />
             </>
           )}
           {!esDetallada && (

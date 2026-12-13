@@ -1,13 +1,17 @@
-// "Publicidad detallada": un aviso de venta como el de las plantillas Guapa,
-// armado en el navegador en dos medidas: feed (1080x1350) e historia (1080x1920).
+// "Publicidad detallada": aviso de venta armado en el navegador, en dos medidas:
+// feed (1080x1350) e historia (1080x1920).
 //
-// Lleva: titular con la marca y los talles, 3 beneficios con íconos, el bloque
-// "Elegí la tuya" con los colores, la foto real del producto al costado, un
-// recuadro que responde "¿Te parece caro?" y una franja con la frase de cierre,
-// el origen (nacional, importado u otro país, si se elige) y la web.
+// El producto es el protagonista: la foto REAL ocupa más de la mitad del aviso,
+// centrada y grande (sin fondo y con sombra suave si la foto es de fondo blanco;
+// si no, sobre un fondo hecho con la misma foto desenfocada, sin zonas vacías).
+// Alrededor: titular con la marca, talles y frase destacada, 3 beneficios con
+// íconos, "Elegí la tuya" con cada color y su foto, el recuadro "¿Te parece caro?"
+// y una franja con la frase de cierre, el origen y la web.
 //
-// Todo sale de los datos cargados en el producto: no se inventan precios ni
-// características. Lo que no está cargado queda vacío y no se dibuja.
+// Todo el texto lo escribe el software con los datos cargados: la IA nunca dibuja
+// el aviso ni el producto, no hay precios y no se inventan características.
+// Los textos nunca se cortan: se achican o pasan de renglón, y si aun así no
+// entran, el aviso vuelve con "problemas" para corregir antes de guardarlo.
 
 import { cargarImagen } from "./video-navegador";
 import { rangoTalles } from "./estudio";
@@ -21,11 +25,13 @@ import {
   recortarFondo,
   redondeado,
   type Beneficio,
+  type DatosFichaFoto,
   type PaletaId,
 } from "./ficha-foto";
 
 export type DatosPublicidad = {
   titular: string; // marca / nombre, ej. "Plantillas Guapa"
+  frase: string; // destacado opcional, ej. "¡Un talle para cada pie!"
   talles: string; // ej. "Del 34 al 45"
   beneficios: Beneficio[]; // hasta 3
   colores: string[]; // nombres de los colores cargados
@@ -113,6 +119,7 @@ export function publicidadDesdeProducto(p: ProductoParaPublicidad): DatosPublici
 
   return {
     titular: p.nombre.trim(),
+    frase: "",
     talles: rangoTalles(p.talles),
     beneficios,
     colores: Array.from(new Set(p.colores.map((c) => c.trim()).filter(Boolean))),
@@ -125,13 +132,57 @@ export function publicidadDesdeProducto(p: ProductoParaPublicidad): DatosPublici
   };
 }
 
+// La "Foto detallada" de Edición usa este mismo diseño: se pasan sus textos.
+export function separarColores(colores: string) {
+  return Array.from(new Set(colores.split(/,|·|\//).map((x) => x.trim()).filter(Boolean)));
+}
+
+export function publicidadDesdeFicha(f: DatosFichaFoto): DatosPublicidad {
+  return {
+    titular: f.titulo,
+    frase: f.frase,
+    talles: f.talles,
+    beneficios: f.beneficios.slice(0, 3),
+    colores: separarColores(f.colores),
+    cajaTitulo: f.cajaTitulo,
+    cajaTexto: f.cajaTexto,
+    cierre: f.cta,
+    origen: "",
+    web: WEB_TIENDA,
+    paleta: f.paleta,
+  };
+}
+
+// Control de "Elegí la tuya": o todos los colores llevan su foto o ninguno, y
+// una foto no puede estar en dos colores (así la etiqueta siempre coincide).
+export function revisarColores(colores: string[], fotos: (string | null | undefined)[]) {
+  const problemas: string[] = [];
+  const con = colores.filter((_, i) => fotos[i]);
+  if (con.length && con.length < colores.length) {
+    const faltan = colores.filter((_, i) => !fotos[i]);
+    problemas.push(
+      `Falta elegir la foto de ${faltan.map((c) => `“${c}”`).join(", ")} (o dejá todos los colores con muestra de color).`
+    );
+  }
+  const vistos = new Map<string, string>();
+  colores.forEach((c, i) => {
+    const f = fotos[i];
+    if (!f) return;
+    const otro = vistos.get(f);
+    if (otro) problemas.push(`La misma foto está en “${otro}” y en “${c}”: cada color tiene que llevar su propia foto.`);
+    else vistos.set(f, c);
+  });
+  return problemas;
+}
+
 // ---------------------------------------------------------------------------
 // Dibujo
 // ---------------------------------------------------------------------------
 
 type Ctx = CanvasRenderingContext2D;
 type Paleta = (typeof PALETAS)[number];
-type Alinear = "left" | "center";
+type Rect = { x: number; y: number; w: number; h: number };
+type Foto = { fuente: CanvasImageSource; w: number; h: number; recortada: boolean };
 
 function alfa(hex: string, a: number) {
   const h = hex.replace("#", "");
@@ -153,103 +204,59 @@ function hexDeColor(nombre: string) {
   return null;
 }
 
-// Escribe un texto en renglones y devuelve dónde terminó. Con dibujar=false solo mide.
-function texto(
-  ctx: Ctx,
-  t: string,
-  x: number,
-  y: number,
-  ancho: number,
-  tam: number,
-  peso: number,
-  color: string,
-  max: number,
-  alinear: Alinear,
-  dibujar: boolean,
-  interlineado = 1.18
-) {
-  ctx.font = `${peso} ${tam}px ${FUENTE}`;
-  const todas = partir(ctx, t, ancho);
-  const lineas = todas.slice(0, max);
-  if (todas.length > max && lineas.length) {
-    let u = lineas[max - 1];
-    while (u.length > 1 && ctx.measureText(`${u}…`).width > ancho) u = u.slice(0, -1);
-    lineas[max - 1] = `${u.trimEnd()}…`;
-  }
-  if (dibujar) {
-    ctx.fillStyle = color;
-    ctx.textAlign = alinear;
-    const ax = alinear === "center" ? x + ancho / 2 : x;
-    lineas.forEach((l, i) => ctx.fillText(l, ax, y + i * tam * interlineado));
-    ctx.textAlign = "left";
-  }
-  return y + lineas.length * tam * interlineado;
+function seTocan(a: Rect, b: Rect, margen = 14) {
+  return a.x < b.x + b.w + margen && b.x < a.x + a.w + margen && a.y < b.y + b.h + margen && b.y < a.y + a.h + margen;
 }
 
-// Achica la letra hasta que el texto entre en `maxLineas` renglones (y ninguna palabra se salga).
-function tamQueEntra(ctx: Ctx, partes: string[], ancho: number, tamMax: number, tamMin: number, maxLineas: number, peso = 900) {
-  let tam = tamMax;
-  for (; tam > tamMin; tam -= 2) {
+// --- Texto que nunca se corta ----------------------------------------------
+
+type Ajuste = { tam: number; lineas: string[]; entra: boolean; peso: number };
+
+// Busca el tamaño más grande con el que el texto entra en `maxLineas` renglones
+// del ancho dado. Si ni con el mínimo entra, devuelve entra=false (y todos los
+// renglones: nunca se corta en silencio).
+function ajustar(ctx: Ctx, t: string, ancho: number, tamMax: number, tamMin: number, maxLineas: number, peso: number): Ajuste {
+  for (let tam = tamMax; tam >= tamMin; tam -= 2) {
     ctx.font = `${peso} ${tam}px ${FUENTE}`;
-    const lineas = partes.flatMap((p) => (p ? partir(ctx, p, ancho) : []));
-    if (lineas.length <= maxLineas && lineas.every((l) => ctx.measureText(l).width <= ancho)) break;
+    const lineas = partir(ctx, t, ancho);
+    if (lineas.length <= maxLineas && lineas.every((l) => ctx.measureText(l).width <= ancho)) {
+      return { tam, lineas, entra: true, peso };
+    }
   }
-  return tam;
+  ctx.font = `${peso} ${tamMin}px ${FUENTE}`;
+  return { tam: tamMin, lineas: partir(ctx, t, ancho), entra: false, peso };
 }
+
+function altoDe(a: Ajuste, interlineado: number) {
+  return a.lineas.length * a.tam * interlineado;
+}
+
+function escribir(ctx: Ctx, a: Ajuste, x: number, y: number, ancho: number, color: string, alinear: "left" | "center", interlineado: number) {
+  ctx.font = `${a.peso} ${a.tam}px ${FUENTE}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = alinear;
+  const ax = alinear === "center" ? x + ancho / 2 : x;
+  a.lineas.forEach((l, i) => ctx.fillText(l, ax, y + i * a.tam * interlineado));
+  ctx.textAlign = "left";
+  return y + altoDe(a, interlineado);
+}
+
+// --- Fondo, íconos y piezas -------------------------------------------------
 
 function fondo(ctx: Ctx, W: number, H: number, p: Paleta) {
-  const g = ctx.createLinearGradient(0, 0, W * 0.3, H);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, "#ffffff");
   g.addColorStop(1, p.fondo);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
-  // Manchas suaves de color, como en las plantillas.
-  ctx.fillStyle = alfa(p.acento, 0.07);
+  ctx.fillStyle = alfa(p.acento, 0.06);
   ctx.beginPath();
-  ctx.arc(W * 0.95, H * 0.08, W * 0.32, 0, Math.PI * 2);
+  ctx.arc(W * 1.02, H * 0.05, W * 0.34, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = alfa(p.fuerte, 0.05);
+  ctx.fillStyle = alfa(p.fuerte, 0.04);
   ctx.beginPath();
-  ctx.arc(-W * 0.05, H * 0.62, W * 0.3, 0, Math.PI * 2);
+  ctx.arc(-W * 0.06, H * 0.2, W * 0.26, 0, Math.PI * 2);
   ctx.fill();
-}
-
-// Titular en dos colores: la primera mitad en el color fuerte y el resto en el acento.
-function titular(ctx: Ctx, t: string, x: number, y: number, ancho: number, tamMax: number, tamMin: number, maxLineas: number, alinear: Alinear, p: Paleta, dibujar = true) {
-  const palabras = t.trim().toUpperCase().split(/\s+/).filter(Boolean);
-  if (!palabras.length) return y;
-  const corte = palabras.length === 1 ? 1 : Math.ceil(palabras.length / 2);
-  const a = palabras.slice(0, corte).join(" ");
-  const b = palabras.slice(corte).join(" ");
-  const tam = tamQueEntra(ctx, [a, b], ancho, tamMax, tamMin, maxLineas);
-  y = texto(ctx, a, x, y, ancho, tam, 900, p.fuerte, maxLineas, alinear, dibujar, 1.04);
-  if (b) y = texto(ctx, b, x, y, ancho, tam, 900, p.acento, maxLineas, alinear, dibujar, 1.04);
-  return y;
-}
-
-function textoTalles(t: string) {
-  const s = t.trim();
-  if (!s) return "";
-  return /talle/i.test(s) ? s.toUpperCase() : `TALLES ${s.toUpperCase()}`;
-}
-
-// Pastilla de color con texto blanco (los talles). Devuelve dónde terminó.
-function pastilla(ctx: Ctx, t: string, x: number, y: number, anchoMax: number, tamMax: number, alinear: Alinear, p: Paleta) {
-  const tam = tamQueEntra(ctx, [t], anchoMax - tamMax * 1.6, tamMax, 20, 1, 900);
-  ctx.font = `900 ${tam}px ${FUENTE}`;
-  const w = Math.min(anchoMax, ctx.measureText(t).width + tam * 1.6);
-  const h = tam * 1.9;
-  const px = alinear === "center" ? x + (anchoMax - w) / 2 : x;
-  ctx.fillStyle = p.acento;
-  redondeado(ctx, px, y, w, h, h / 2);
-  ctx.fill();
-  ctx.fillStyle = "#fff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(t, px + w / 2, y + h / 2 + 1);
-  ctx.textBaseline = "top";
-  ctx.textAlign = "left";
-  return y + h;
 }
 
 // Íconos dibujados (no dependen de emojis): tilde, estrella y corazón.
@@ -257,18 +264,13 @@ function icono(ctx: Ctx, tipo: number, cx: number, cy: number, r: number, color:
   ctx.save();
   ctx.fillStyle = color;
   ctx.shadowColor = alfa(color, 0.35);
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 6;
+  ctx.shadowBlur = r * 0.45;
+  ctx.shadowOffsetY = r * 0.15;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,0.35)";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r - 7, 0, Math.PI * 2);
-  ctx.stroke();
   ctx.fillStyle = "#fff";
   ctx.strokeStyle = "#fff";
   ctx.lineCap = "round";
@@ -282,7 +284,7 @@ function icono(ctx: Ctx, tipo: number, cx: number, cy: number, r: number, color:
     ctx.stroke();
   } else if (tipo % 3 === 1) {
     for (let i = 0; i < 10; i++) {
-      const rr = i % 2 === 0 ? r * 0.5 : r * 0.21;
+      const rr = i % 2 === 0 ? r * 0.52 : r * 0.22;
       const a = -Math.PI / 2 + (i * Math.PI) / 5;
       const px = cx + Math.cos(a) * rr;
       const py = cy + Math.sin(a) * rr + r * 0.03;
@@ -302,212 +304,15 @@ function icono(ctx: Ctx, tipo: number, cx: number, cy: number, r: number, color:
   ctx.restore();
 }
 
-// Beneficio en fila: ícono a la izquierda, título y detalle a la derecha (feed).
-function beneficioFila(ctx: Ctx, b: Beneficio, i: number, x: number, y: number, ancho: number, p: Paleta, dibujar: boolean) {
-  const r = 40;
-  const tx = x + r * 2 + 22;
-  const aw = ancho - (r * 2 + 22);
-  let yy = y + (b.titulo.trim() && b.texto.trim() ? 4 : 20);
-  if (b.titulo.trim()) yy = texto(ctx, b.titulo.trim().toUpperCase(), tx, yy, aw, 30, 900, p.fuerte, 2, "left", dibujar, 1.1) + 6;
-  if (b.texto.trim()) yy = texto(ctx, b.texto.trim(), tx, yy, aw, 25, 500, "#374151", 3, "left", dibujar, 1.25);
-  if (dibujar) icono(ctx, i, x + r, y + r, r, i % 2 === 1 ? p.acento : p.fuerte);
-  return Math.max(y + r * 2, yy);
-}
-
-// Beneficio en columna: ícono arriba y textos centrados (historia).
-function beneficioColumna(ctx: Ctx, b: Beneficio, i: number, x: number, y: number, ancho: number, p: Paleta, dibujar: boolean) {
-  const r = 46;
-  if (dibujar) icono(ctx, i, x + ancho / 2, y + r, r, i % 2 === 1 ? p.acento : p.fuerte);
-  let yy = y + r * 2 + 18;
-  if (b.titulo.trim()) yy = texto(ctx, b.titulo.trim().toUpperCase(), x, yy, ancho, 28, 900, p.fuerte, 2, "center", dibujar, 1.1) + 6;
-  if (b.texto.trim()) yy = texto(ctx, b.texto.trim(), x, yy, ancho, 23, 500, "#374151", 4, "center", dibujar, 1.25);
-  return yy;
-}
-
-// "Elegí la tuya": una celda por color, con la foto de esa variante o una muestra del color.
-function bloqueColores(
-  ctx: Ctx,
-  colores: string[],
-  imgs: (HTMLImageElement | null)[],
-  x: number,
-  y: number,
-  ancho: number,
-  celdaMax: number,
-  alinear: Alinear,
-  p: Paleta,
-  dibujar: boolean
-) {
-  if (!colores.length) return y;
-  const maxCeldas = 5;
-  const sobran = Math.max(0, colores.length - maxCeldas);
-  const lista = sobran ? colores.slice(0, maxCeldas - 1) : colores;
-  const n = lista.length + (sobran ? 1 : 0);
-
-  ctx.font = `900 30px ${FUENTE}`;
-  const tituloT = "ELEGÍ LA TUYA  →";
-  if (dibujar) {
-    ctx.fillStyle = p.fuerte;
-    ctx.textAlign = alinear;
-    ctx.fillText(tituloT, alinear === "center" ? x + ancho / 2 : x, y);
-    ctx.textAlign = "left";
-  }
-  y += 50;
-
-  const gap = 16;
-  const celda = Math.min(celdaMax, (ancho - (n - 1) * gap) / n);
-  const total = n * celda + (n - 1) * gap;
-  const x0 = alinear === "center" ? x + (ancho - total) / 2 : x;
-  const conFoto = imgs.some(Boolean);
-  const altoMuestra = conFoto ? celda * 1.15 : celda * 0.8;
-  let fin = y + altoMuestra;
-
-  for (let i = 0; i < n; i++) {
-    const cx = x0 + i * (celda + gap);
-    const esMas = sobran > 0 && i === n - 1;
-    const nombre = esMas ? `+${sobran + 1} más` : lista[i];
-    const img = esMas ? null : imgs[i] || null;
-    if (dibujar) {
-      if (img) {
-        ctx.save();
-        ctx.shadowColor = "rgba(0,0,0,0.12)";
-        ctx.shadowBlur = 14;
-        ctx.shadowOffsetY = 6;
-        ctx.fillStyle = "#fff";
-        redondeado(ctx, cx, y, celda, altoMuestra, 16);
-        ctx.fill();
-        ctx.restore();
-        ctx.save();
-        redondeado(ctx, cx, y, celda, altoMuestra, 16);
-        ctx.clip();
-        fotoEn(ctx, img, cx + 8, y + 8, celda - 16, altoMuestra - 16);
-        ctx.restore();
-      } else {
-        const r = Math.min(altoMuestra, celda) * 0.42;
-        const hex = esMas ? null : hexDeColor(nombre);
-        ctx.save();
-        ctx.shadowColor = "rgba(0,0,0,0.15)";
-        ctx.shadowBlur = 12;
-        ctx.shadowOffsetY = 5;
-        ctx.fillStyle = esMas ? alfa(p.fuerte, 0.08) : hex || "#e5e7eb";
-        ctx.beginPath();
-        ctx.arc(cx + celda / 2, y + altoMuestra / 2, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-        ctx.strokeStyle = "rgba(0,0,0,0.18)";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(cx + celda / 2, y + altoMuestra / 2, r, 0, Math.PI * 2);
-        ctx.stroke();
-        if (!hex && !esMas) {
-          // Color sin muestra conocida: se escribe la inicial (no se inventa el tono).
-          ctx.fillStyle = "#6b7280";
-          ctx.font = `900 ${Math.round(r * 0.8)}px ${FUENTE}`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(nombre.trim().charAt(0).toUpperCase(), cx + celda / 2, y + altoMuestra / 2);
-          ctx.textBaseline = "top";
-          ctx.textAlign = "left";
-        }
-      }
-    }
-    const yy = texto(ctx, nombre.toUpperCase(), cx - 6, y + altoMuestra + 12, celda + 12, 19, 800, "#1f2937", 2, "center", dibujar, 1.15);
-    fin = Math.max(fin, yy);
-  }
-  return fin;
-}
-
-// Recuadro "¿Te parece caro?". Con dibujar=false devuelve solo el alto.
-function caja(ctx: Ctx, titulo: string, t: string, x: number, y: number, w: number, tamTexto: number, p: Paleta, dibujar: boolean) {
-  const pad = 26;
-  const medir = (d: boolean) => {
-    let yy = y + pad;
-    if (titulo) yy = texto(ctx, titulo, x + pad, yy, w - pad * 2, 32, 900, p.fuerte, 2, "left", d, 1.1) + 12;
-    if (t) yy = texto(ctx, t, x + pad, yy, w - pad * 2, tamTexto, 500, "#1f2937", 9, "left", d, 1.32);
-    return yy - y + pad - 6;
-  };
-  const h = medir(false);
-  if (!dibujar) return h;
+function tarjeta(ctx: Ctx, r: Rect, radio: number, color = "rgba(255,255,255,0.96)") {
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.14)";
-  ctx.shadowBlur = 26;
-  ctx.shadowOffsetY = 10;
-  ctx.fillStyle = "rgba(255,255,255,0.97)";
-  redondeado(ctx, x, y, w, h, 20);
+  ctx.shadowColor = "rgba(15,10,30,0.18)";
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = color;
+  redondeado(ctx, r.x, r.y, r.w, r.h, radio);
   ctx.fill();
   ctx.restore();
-  ctx.save();
-  redondeado(ctx, x, y, w, h, 20);
-  ctx.clip();
-  ctx.fillStyle = p.acento;
-  ctx.fillRect(x, y, 10, h);
-  ctx.restore();
-  medir(true);
-  return h;
-}
-
-// Foto real del producto: sin fondo y apoyada, o entera sobre una tarjeta blanca.
-function fotoProducto(
-  ctx: Ctx,
-  foto: { fuente: CanvasImageSource; w: number; h: number; recortada: boolean },
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  p: Paleta
-) {
-  const cx = x + w / 2;
-  const cy = y + h / 2;
-  const R = Math.min(w, h) * 0.5;
-  const g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
-  g.addColorStop(0, "rgba(255,255,255,0.95)");
-  g.addColorStop(1, alfa(p.acento, 0.16));
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, Math.PI * 2);
-  ctx.fill();
-
-  const margen = foto.recortada ? Math.min(w, h) * 0.06 : 34;
-  const esc = Math.min((w - margen * 2) / foto.w, (h - margen * 2) / foto.h);
-  const pw = foto.w * esc;
-  const ph = foto.h * esc;
-  const px = cx - pw / 2;
-  const py = foto.recortada ? y + h - margen - ph : cy - ph / 2;
-
-  if (foto.recortada) {
-    const base = py + ph;
-    ctx.save();
-    const s = ctx.createRadialGradient(cx, base, 4, cx, base, pw * 0.55);
-    s.addColorStop(0, "rgba(30,20,10,0.35)");
-    s.addColorStop(1, "rgba(30,20,10,0)");
-    ctx.fillStyle = s;
-    ctx.beginPath();
-    ctx.ellipse(cx, base, pw * 0.55, 22, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.22)";
-    ctx.shadowBlur = 36;
-    ctx.shadowOffsetX = 10;
-    ctx.shadowOffsetY = 12;
-    ctx.filter = "contrast(1.06) saturate(1.08) brightness(1.03)";
-    ctx.drawImage(foto.fuente, px, py, pw, ph);
-    ctx.restore();
-  } else {
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.16)";
-    ctx.shadowBlur = 34;
-    ctx.shadowOffsetY = 14;
-    ctx.fillStyle = "#fff";
-    redondeado(ctx, px - 14, py - 14, pw + 28, ph + 28, 26);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    redondeado(ctx, px, py, pw, ph, 16);
-    ctx.clip();
-    ctx.filter = "contrast(1.06) saturate(1.08) brightness(1.03)";
-    ctx.drawImage(foto.fuente, px, py, pw, ph);
-    ctx.restore();
-  }
 }
 
 // Banderita argentina dibujada (celeste, blanco, celeste y el sol).
@@ -526,46 +331,187 @@ function bandera(ctx: Ctx, x: number, y: number, w: number, h: number) {
   ctx.restore();
 }
 
-// Franja inferior: frase de cierre, "Fabricado en Argentina" y la web.
-function altoFranja(d: DatosPublicidad) {
-  return 34 + (d.cierre.trim() ? 66 : 0) + (d.origen.trim() || d.web.trim() ? 44 : 0) + 34;
+// --- Medidas de cada formato -------------------------------------------------
+
+type Formato = {
+  W: number;
+  H: number;
+  M: number;
+  arriba: number; // donde empieza el titular (la historia respeta la zona que tapa Instagram)
+  titular: [number, number]; // tamaño máximo y mínimo
+  chip: number;
+  e: number; // escala de las piezas
+  beneficios: "fila" | "columna";
+  bajoFranja: number; // espacio libre debajo de los textos de la franja
+};
+
+const FORMATOS: Record<FormatoPublicidad, Formato> = {
+  feed: { W: 1080, H: 1350, M: 56, arriba: 44, titular: [86, 44], chip: 28, e: 1, beneficios: "fila", bajoFranja: 26 },
+  historia: { W: 1080, H: 1920, M: 64, arriba: 150, titular: [94, 48], chip: 32, e: 1.2, beneficios: "columna", bajoFranja: 120 },
+};
+
+// --- Pieza: titular en dos colores -------------------------------------------
+
+function titular(ctx: Ctx, t: string, f: Formato, p: Paleta, y: number, problemas: string[]) {
+  const palabras = t.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  if (!palabras.length) return y;
+  const corte = palabras.length === 1 ? 1 : Math.ceil(palabras.length / 2);
+  const partes = [palabras.slice(0, corte).join(" "), palabras.slice(corte).join(" ")].filter(Boolean);
+  const ancho = f.W - f.M * 2;
+  // Primero en 2 renglones; si no entra, se permite un 3º; si tampoco, se avisa.
+  for (const maxLineas of [2, 3]) {
+    for (let tam = f.titular[0]; tam >= f.titular[1]; tam -= 2) {
+      ctx.font = `900 ${tam}px ${FUENTE}`;
+      const lineas = partes.map((x) => partir(ctx, x, ancho));
+      const total = lineas.reduce((s, l) => s + l.length, 0);
+      if (total <= maxLineas && lineas.flat().every((l) => ctx.measureText(l).width <= ancho)) {
+        let yy = y;
+        lineas.forEach((ls, i) => {
+          yy = escribir(ctx, { tam, lineas: ls, entra: true, peso: 900 }, f.M, yy, ancho, i === 0 ? p.fuerte : p.acento, "center", 1.02);
+        });
+        return yy;
+      }
+    }
+  }
+  problemas.push("El titular es muy largo y no entra: acortalo.");
+  let yy = y;
+  partes.forEach((x, i) => {
+    yy = escribir(ctx, ajustar(ctx, x, ancho, f.titular[1], f.titular[1], 9, 900), f.M, yy, ancho, i === 0 ? p.fuerte : p.acento, "center", 1.02);
+  });
+  return yy;
 }
 
-function franja(ctx: Ctx, W: number, y0: number, alto: number, d: DatosPublicidad, p: Paleta) {
-  ctx.fillStyle = p.fuerte;
-  ctx.fillRect(0, y0, W, alto);
-  ctx.fillStyle = p.acento;
-  ctx.fillRect(0, y0, W, 8);
-  let y = y0 + 34;
+// --- Pieza: talles y frase destacada en "chips" -------------------------------
+
+function chips(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, y: number, problemas: string[]) {
+  const ancho = f.W - f.M * 2;
+  const items: { t: string; fondo: string; nombre: string }[] = [];
+  const talles = d.talles.trim();
+  if (talles) items.push({ t: /talle/i.test(talles) ? talles.toUpperCase() : `TALLES ${talles.toUpperCase()}`, fondo: p.acento, nombre: "Los talles" });
+  if (d.frase.trim()) items.push({ t: d.frase.trim().toUpperCase(), fondo: p.fuerte, nombre: "La frase destacada" });
+  if (!items.length) return y;
+
+  const padX = f.chip * 0.8;
+  const padY = f.chip * 0.42;
+  const medir = (anchoMax: number) =>
+    items.map((it) => {
+      const a = ajustar(ctx, it.t, anchoMax - padX * 2, f.chip, Math.round(f.chip * 0.7), 2, 900);
+      ctx.font = `900 ${a.tam}px ${FUENTE}`;
+      const w = Math.max(...a.lineas.map((l) => ctx.measureText(l).width)) + padX * 2;
+      return { ...it, a, w, h: altoDe(a, 1.12) + padY * 2 };
+    });
+
+  // En una fila si entran los dos en un renglón; si no, uno debajo del otro.
+  let fila = medir((ancho - 16) / items.length);
+  const enFila = fila.every((c) => c.a.entra && c.a.lineas.length === 1) && fila.reduce((s, c) => s + c.w, 0) + 16 * (fila.length - 1) <= ancho;
+  if (!enFila) fila = medir(ancho);
+  fila.forEach((c) => {
+    if (!c.a.entra) problemas.push(`${c.nombre} es muy larga y no entra: acortala.`);
+  });
+
+  const dibujar = (c: (typeof fila)[number], x: number, yy: number) => {
+    ctx.fillStyle = c.fondo;
+    redondeado(ctx, x, yy, c.w, c.h, Math.min(c.h / 2, 30));
+    ctx.fill();
+    escribir(ctx, c.a, x + padX, yy + padY + c.a.tam * 0.04, c.w - padX * 2, "#fff", "center", 1.12);
+  };
+  if (enFila) {
+    const total = fila.reduce((s, c) => s + c.w, 0) + 16 * (fila.length - 1);
+    const h = Math.max(...fila.map((c) => c.h));
+    let x = f.W / 2 - total / 2;
+    fila.forEach((c) => {
+      dibujar(c, x, y + (h - c.h) / 2);
+      x += c.w + 16;
+    });
+    return y + h;
+  }
+  let yy = y;
+  fila.forEach((c, i) => {
+    dibujar(c, f.W / 2 - c.w / 2, yy);
+    yy += c.h + (i < fila.length - 1 ? 12 : 0);
+  });
+  return yy;
+}
+
+// --- Pieza: beneficios ----------------------------------------------------------
+
+function beneficiosValidos(d: DatosPublicidad) {
+  return d.beneficios.filter((b) => b.titulo.trim() || b.texto.trim()).slice(0, 3);
+}
+
+function beneficios(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, y: number, dibujar: boolean, problemas: string[]) {
+  const bens = beneficiosValidos(d);
+  if (!bens.length) return 0;
+  const gap = 22;
+  const ancho = f.W - f.M * 2;
+  const colW = (ancho - gap * (bens.length - 1)) / bens.length;
+  let alto = 0;
+  bens.forEach((b, i) => {
+    const x = f.M + i * (colW + gap);
+    const fila = f.beneficios === "fila";
+    const r = fila ? 30 : 36;
+    const tx = fila ? x + r * 2 + 14 : x;
+    const tw = fila ? colW - r * 2 - 14 : colW;
+    const alinear = fila ? "left" : "center";
+    const tit = b.titulo.trim() ? ajustar(ctx, b.titulo.trim().toUpperCase(), tw, fila ? 25 : 28, fila ? 17 : 20, 2, 900) : null;
+    const det = b.texto.trim() ? ajustar(ctx, b.texto.trim(), tw, fila ? 20 : 22, fila ? 15 : 17, 3, 500) : null;
+    if ((tit && !tit.entra) || (det && !det.entra)) problemas.push(`El beneficio ${i + 1} es muy largo y no entra: acortalo.`);
+    const altoTextos = (tit ? altoDe(tit, 1.08) : 0) + (tit && det ? 6 : 0) + (det ? altoDe(det, 1.22) : 0);
+    const altoCol = fila ? Math.max(r * 2, altoTextos) : r * 2 + 12 + altoTextos;
+    alto = Math.max(alto, altoCol);
+    if (!dibujar) return;
+    let ty = fila ? y + Math.max(0, (r * 2 - altoTextos) / 2) : y + r * 2 + 12;
+    if (fila) icono(ctx, i, x + r, y + r, r, i % 2 === 1 ? p.acento : p.fuerte);
+    else icono(ctx, i, x + colW / 2, y + r, r, i % 2 === 1 ? p.acento : p.fuerte);
+    if (tit) ty = escribir(ctx, tit, tx, ty, tw, p.fuerte, alinear, 1.08) + (det ? 6 : 0);
+    if (det) escribir(ctx, det, tx, ty, tw, "#374151", alinear, 1.22);
+  });
+  return alto;
+}
+
+// --- Pieza: franja de abajo --------------------------------------------------------
+
+function franja(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, dibujar: boolean, problemas: string[]) {
+  const ancho = f.W - f.M * 2;
   const cierre = d.cierre.trim().toUpperCase();
+  let aCierre: Ajuste | null = null;
   if (cierre) {
-    const tam = tamQueEntra(ctx, [cierre], W - 120, 52, 26, 1);
-    ctx.font = `900 ${tam}px ${FUENTE}`;
-    ctx.fillStyle = "#fff";
-    ctx.textAlign = "center";
-    ctx.fillText(cierre, W / 2, y + (52 - tam) / 2);
-    ctx.textAlign = "left";
-    y += 66;
+    aCierre = ajustar(ctx, cierre, ancho, Math.round(50 * f.e), 30, 1, 900);
+    if (!aCierre.entra) aCierre = ajustar(ctx, cierre, ancho, 40, 26, 2, 900);
+    if (!aCierre.entra) problemas.push("La frase de cierre es muy larga y no entra: acortala.");
   }
   const web = d.web.trim();
   const fab = d.origen.trim().toUpperCase();
-  if (!fab && !web) return;
-  // La banderita solo cuando el origen es Argentina.
+  const tamPie = Math.round(24 * f.e);
+  const altoPie = fab || web ? tamPie * 1.5 : 0;
+  const alto = 34 + (aCierre ? altoDe(aCierre, 1.1) + 12 : 0) + altoPie + f.bajoFranja;
+  if (!dibujar) return alto;
+
+  const y0 = f.H - alto;
+  ctx.fillStyle = p.fuerte;
+  ctx.fillRect(0, y0, f.W, alto);
+  ctx.fillStyle = p.acento;
+  ctx.fillRect(0, y0, f.W, 8);
+  let y = y0 + 34;
+  if (aCierre) y = escribir(ctx, aCierre, f.M, y, ancho, "#fff", "center", 1.1) + 12;
+  if (!altoPie) return alto;
+
+  // Origen (con banderita si es Argentina) · web, en un renglón centrado.
   const conBandera = /argentin/i.test(fab);
-  const tam = 25;
   const sep = "   ·   ";
-  ctx.font = `700 ${tam}px ${FUENTE}`;
-  const wFab = fab ? (conBandera ? 56 : 0) + ctx.measureText(fab).width : 0;
+  const bw = tamPie * 1.7;
+  ctx.font = `700 ${tamPie}px ${FUENTE}`;
+  const wFab = fab ? (conBandera ? bw + 12 : 0) + ctx.measureText(fab).width : 0;
   const wSep = fab && web ? ctx.measureText(sep).width : 0;
-  ctx.font = `800 ${tam}px ${FUENTE}`;
+  ctx.font = `800 ${tamPie}px ${FUENTE}`;
   const wWeb = web ? ctx.measureText(web).width : 0;
-  let x = W / 2 - (wFab + wSep + wWeb) / 2;
+  let x = f.W / 2 - (wFab + wSep + wWeb) / 2;
   if (fab) {
     if (conBandera) {
-      bandera(ctx, x, y + 1, 42, 28);
-      x += 56;
+      bandera(ctx, x, y + 2, bw, tamPie * 1.12);
+      x += bw + 12;
     }
-    ctx.font = `700 ${tam}px ${FUENTE}`;
+    ctx.font = `700 ${tamPie}px ${FUENTE}`;
     ctx.fillStyle = "#fff";
     ctx.fillText(fab, x, y + 2);
     x += ctx.measureText(fab).width;
@@ -576,16 +522,217 @@ function franja(ctx: Ctx, W: number, y0: number, alto: number, d: DatosPublicida
     x += wSep;
   }
   if (web) {
-    ctx.font = `800 ${tam}px ${FUENTE}`;
+    ctx.font = `800 ${tamPie}px ${FUENTE}`;
     ctx.fillStyle = "#fff";
     ctx.fillText(web, x, y + 2);
   }
+  return alto;
 }
 
-type Recursos = {
-  foto: { fuente: CanvasImageSource; w: number; h: number; recortada: boolean };
-  variantes: (HTMLImageElement | null)[];
-};
+// --- Etiquetas sobre la foto: "¿Te parece caro?" y "Elegí la tuya" ------------------
+
+type Etiqueta = { w: number; h: number; dibujar: (x: number, y: number) => void };
+
+function etiquetaCaja(ctx: Ctx, d: DatosPublicidad, f: Formato, p: Paleta, problemas: string[]): Etiqueta | null {
+  const texto = d.cajaTexto.trim();
+  if (!texto) return null;
+  const titulo = d.cajaTitulo.trim();
+  const w = Math.round(330 * f.e);
+  const pad = Math.round(22 * f.e);
+  const tw = w - pad * 2 - 8;
+  const aT = titulo ? ajustar(ctx, titulo, tw, Math.round(30 * f.e), Math.round(22 * f.e), 2, 900) : null;
+  const aX = ajustar(ctx, texto, tw, Math.round(22 * f.e), Math.round(16 * f.e), 6, 500);
+  if ((aT && !aT.entra) || !aX.entra) problemas.push("La respuesta de “¿Te parece caro?” es muy larga y no entra: acortala.");
+  const h = pad * 2 + (aT ? altoDe(aT, 1.08) + 10 : 0) + altoDe(aX, 1.3);
+  return {
+    w,
+    h,
+    dibujar: (x, y) => {
+      tarjeta(ctx, { x, y, w, h }, 22);
+      ctx.save();
+      redondeado(ctx, x, y, w, h, 22);
+      ctx.clip();
+      ctx.fillStyle = p.acento;
+      ctx.fillRect(x, y, 8, h);
+      ctx.restore();
+      let yy = y + pad;
+      if (aT) yy = escribir(ctx, aT, x + pad + 8, yy, tw, p.fuerte, "left", 1.08) + 10;
+      escribir(ctx, aX, x + pad + 8, yy, tw, "#1f2937", "left", 1.3);
+    },
+  };
+}
+
+function etiquetaColores(ctx: Ctx, d: DatosPublicidad, imgs: (HTMLImageElement | null)[], f: Formato, p: Paleta): Etiqueta | null {
+  const colores = d.colores;
+  if (!colores.length) return null;
+  // Las miniaturas solo si TODOS los colores tienen su foto (si no, muestras de color),
+  // para que cada etiqueta siempre coincida con lo que se ve.
+  const conFotos = imgs.length >= colores.length && colores.every((_, i) => imgs[i]);
+  const max = 5;
+  const sobran = Math.max(0, colores.length - max);
+  const lista = sobran ? colores.slice(0, max - 1) : colores;
+  const n = lista.length + (sobran ? 1 : 0);
+  const celda = Math.round((conFotos ? 84 : 66) * f.e);
+  const gap = Math.round(14 * f.e);
+  const pad = Math.round(18 * f.e);
+  const tamTit = Math.round(20 * f.e);
+  const tamEt = Math.round(15 * f.e);
+  ctx.font = `900 ${tamTit}px ${FUENTE}`;
+  const titulo = "ELEGÍ LA TUYA";
+  const anchoCeldas = n * celda + (n - 1) * gap;
+  const w = Math.max(ctx.measureText(titulo).width, anchoCeldas) + pad * 2;
+  const etiquetas = Array.from({ length: n }, (_, i) =>
+    ajustar(ctx, (sobran && i === n - 1 ? `+${sobran + 1} más` : lista[i]).toUpperCase(), celda + gap - 4, tamEt, Math.round(11 * f.e), 2, 800)
+  );
+  const altoEt = Math.max(...etiquetas.map((a) => altoDe(a, 1.12)));
+  const h = pad + tamTit + 12 + celda + 8 + altoEt + pad;
+  return {
+    w,
+    h,
+    dibujar: (x, y) => {
+      tarjeta(ctx, { x, y, w, h }, 22);
+      ctx.font = `900 ${tamTit}px ${FUENTE}`;
+      ctx.fillStyle = p.fuerte;
+      ctx.textAlign = "center";
+      ctx.fillText(titulo, x + w / 2, y + pad);
+      ctx.textAlign = "left";
+      const x0 = x + (w - anchoCeldas) / 2;
+      const yc = y + pad + tamTit + 12;
+      for (let i = 0; i < n; i++) {
+        const cx = x0 + i * (celda + gap);
+        const esMas = sobran > 0 && i === n - 1;
+        const img = !esMas && conFotos ? imgs[i] : null;
+        if (img) {
+          ctx.save();
+          ctx.fillStyle = "#fff";
+          ctx.strokeStyle = alfa(p.fuerte, 0.15);
+          ctx.lineWidth = 2;
+          redondeado(ctx, cx, yc, celda, celda, 14);
+          ctx.fill();
+          ctx.stroke();
+          redondeado(ctx, cx, yc, celda, celda, 14);
+          ctx.clip();
+          fotoEn(ctx, img, cx + 5, yc + 5, celda - 10, celda - 10);
+          ctx.restore();
+        } else {
+          const hex = esMas ? null : hexDeColor(lista[i]);
+          const r = celda / 2 - 3;
+          ctx.save();
+          ctx.shadowColor = "rgba(0,0,0,0.18)";
+          ctx.shadowBlur = 8;
+          ctx.shadowOffsetY = 3;
+          ctx.fillStyle = esMas ? alfa(p.fuerte, 0.08) : hex || "#e5e7eb";
+          ctx.beginPath();
+          ctx.arc(cx + celda / 2, yc + celda / 2, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          ctx.strokeStyle = "rgba(0,0,0,0.15)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx + celda / 2, yc + celda / 2, r, 0, Math.PI * 2);
+          ctx.stroke();
+          if (!hex && !esMas) {
+            // Color sin muestra conocida: la inicial, sin inventar el tono.
+            ctx.fillStyle = "#6b7280";
+            ctx.font = `900 ${Math.round(r * 0.8)}px ${FUENTE}`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(lista[i].trim().charAt(0).toUpperCase(), cx + celda / 2, yc + celda / 2);
+            ctx.textBaseline = "top";
+            ctx.textAlign = "left";
+          }
+        }
+        escribir(ctx, etiquetas[i], cx - gap / 2 + 2, yc + celda + 8, celda + gap - 4, "#1f2937", "center", 1.12);
+      }
+    },
+  };
+}
+
+// --- Pieza principal: el producto ------------------------------------------------------
+
+// Lugar del producto: lo más grande posible dentro de la zona, sin taparse con las
+// etiquetas (se corre un poco o se achica apenas; nunca menos del 78%).
+function colocarProducto(iw: number, ih: number, zona: Rect, evitar: Rect[], abajo: boolean): Rect {
+  const fit = Math.min(zona.w / iw, zona.h / ih);
+  for (const s of [1, 0.95, 0.9, 0.85, 0.8, 0.78]) {
+    const w = iw * fit * s;
+    const h = ih * fit * s;
+    for (const paso of [0, -1, 1, -2, 2, -3, 3]) {
+      const x = Math.min(zona.x + zona.w - w, Math.max(zona.x, zona.x + (zona.w - w) / 2 + paso * 45));
+      const y = abajo ? zona.y + zona.h - h : zona.y + (zona.h - h) / 2;
+      const r = { x, y, w, h };
+      if (!evitar.some((e) => seTocan(r, e))) return r;
+    }
+  }
+  const w = iw * fit;
+  const h = ih * fit;
+  return { x: zona.x + (zona.w - w) / 2, y: abajo ? zona.y + zona.h - h : zona.y + (zona.h - h) / 2, w, h };
+}
+
+function heroe(ctx: Ctx, foto: Foto, original: HTMLImageElement, zona: Rect, f: Formato, p: Paleta, evitar: Rect[]) {
+  if (foto.recortada) {
+    // Luz de estudio detrás del producto.
+    const cx = zona.x + zona.w / 2;
+    const cy = zona.y + zona.h * 0.52;
+    const R = Math.max(zona.w, zona.h) * 0.62;
+    const g = ctx.createRadialGradient(cx, cy, R * 0.05, cx, cy, R);
+    g.addColorStop(0, "rgba(255,255,255,0.95)");
+    g.addColorStop(0.55, alfa(p.acento, 0.1));
+    g.addColorStop(1, alfa(p.acento, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(zona.x, zona.y, zona.w, zona.h);
+
+    const area = { x: f.M, y: zona.y + 24, w: f.W - f.M * 2, h: zona.h - 54 };
+    const r = colocarProducto(foto.w, foto.h, area, evitar, true);
+    const base = r.y + r.h;
+    ctx.save();
+    const s = ctx.createRadialGradient(r.x + r.w / 2, base, 4, r.x + r.w / 2, base, r.w * 0.6);
+    s.addColorStop(0, "rgba(25,15,10,0.32)");
+    s.addColorStop(1, "rgba(25,15,10,0)");
+    ctx.fillStyle = s;
+    ctx.beginPath();
+    ctx.ellipse(r.x + r.w / 2, base, r.w * 0.6, Math.max(18, r.h * 0.04), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.2)";
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 16;
+    ctx.filter = "contrast(1.05) saturate(1.08) brightness(1.03)";
+    ctx.drawImage(foto.fuente, r.x, r.y, r.w, r.h);
+    ctx.restore();
+    return;
+  }
+
+  // Foto con fondo propio: la misma foto, ampliada y desenfocada, llena toda la
+  // zona (sin espacios vacíos) y encima va la foto entera, nítida, con sombra.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(zona.x, zona.y, zona.w, zona.h);
+  ctx.clip();
+  const esc = Math.max(zona.w / original.naturalWidth, zona.h / original.naturalHeight) * 1.15;
+  const bw = original.naturalWidth * esc;
+  const bh = original.naturalHeight * esc;
+  ctx.filter = "blur(34px) saturate(1.15) brightness(1.04)";
+  ctx.drawImage(original, zona.x + (zona.w - bw) / 2, zona.y + (zona.h - bh) / 2, bw, bh);
+  ctx.filter = "none";
+  ctx.fillStyle = "rgba(255,255,255,0.22)";
+  ctx.fillRect(zona.x, zona.y, zona.w, zona.h);
+  ctx.restore();
+
+  const borde = 10;
+  const area = { x: f.M, y: zona.y + 28, w: f.W - f.M * 2, h: zona.h - 56 };
+  const r = colocarProducto(foto.w + borde * 2, foto.h + borde * 2, area, evitar, false);
+  tarjeta(ctx, r, 26, "#ffffff");
+  ctx.save();
+  redondeado(ctx, r.x + borde, r.y + borde, r.w - borde * 2, r.h - borde * 2, 18);
+  ctx.clip();
+  ctx.filter = "contrast(1.05) saturate(1.08) brightness(1.03)";
+  ctx.drawImage(foto.fuente, r.x + borde, r.y + borde, r.w - borde * 2, r.h - borde * 2);
+  ctx.restore();
+}
+
+// --- Armado de cada formato -----------------------------------------------------------
 
 function nuevoLienzo(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -597,131 +744,78 @@ function nuevoLienzo(w: number, h: number) {
   return { c, ctx };
 }
 
-function beneficiosValidos(d: DatosPublicidad) {
-  return d.beneficios.filter((b) => b.titulo.trim() || b.texto.trim()).slice(0, 3);
-}
+function dibujarAviso(formato: FormatoPublicidad, d: DatosPublicidad, foto: Foto, original: HTMLImageElement, imgs: (HTMLImageElement | null)[], p: Paleta, problemas: string[]) {
+  const f = FORMATOS[formato];
+  const { c, ctx } = nuevoLienzo(f.W, f.H);
+  fondo(ctx, f.W, f.H, p);
 
-// Feed 1080x1350: textos a la izquierda, foto y recuadro a la derecha.
-function dibujarFeed(d: DatosPublicidad, r: Recursos, p: Paleta) {
-  const { w: W, h: H } = MEDIDAS.feed;
-  const { c, ctx } = nuevoLienzo(W, H);
-  fondo(ctx, W, H, p);
+  // Arriba: titular y chips.
+  let y = titular(ctx, d.titular, f, p, f.arriba, problemas);
+  if (d.talles.trim() || d.frase.trim()) y = chips(ctx, d, f, p, y + Math.round(16 * f.e), problemas);
 
-  const M = 60;
-  const izq = 500;
-  const hF = altoFranja(d);
-  const y0F = H - hF;
-  const abajo = y0F - 36;
+  // Abajo: franja y beneficios (primero se miden; lo que queda es del producto).
+  const altoFranja = franja(ctx, d, f, p, false, []);
+  const yFranja = f.H - altoFranja;
+  const altoBen = beneficios(ctx, d, f, p, 0, false, []);
+  const gap = Math.round(22 * f.e);
+  const yBen = yFranja - gap - altoBen;
+  const zona: Rect = { x: 0, y: y + gap * 0.6, w: f.W, h: (altoBen ? yBen - gap : yFranja) - (y + gap * 0.6) };
 
-  // Columna izquierda: titular y talles.
-  let y = 64;
-  y = titular(ctx, d.titular, M, y, izq, 92, 46, 3, "left", p) + 20;
-  const talles = textoTalles(d.talles);
-  if (talles) y = pastilla(ctx, talles, M, y, izq, 30, "left", p) + 40;
+  // Etiquetas sobre la zona del producto: precio-valor arriba a la derecha y
+  // colores abajo a la izquierda.
+  const caja = etiquetaCaja(ctx, d, f, p, problemas);
+  const cols = etiquetaColores(ctx, d, imgs, f, p);
+  const margen = Math.round(18 * f.e);
+  const rCaja = caja ? { x: f.W - f.M - caja.w, y: zona.y + margen, w: caja.w, h: caja.h } : null;
+  const rCols = cols ? { x: f.M, y: zona.y + zona.h - cols.h - margen, w: cols.w, h: cols.h } : null;
 
-  // Foto real y, debajo, el recuadro: a la derecha, o a todo el ancho si no
-  // hay beneficios ni colores para la columna izquierda.
-  const soloFoto = !beneficiosValidos(d).length && !d.colores.length;
-  const rx = soloFoto ? M : M + izq + 30;
-  const rw = soloFoto ? W - M * 2 : W - rx - 44;
-  const cajaT = d.cajaTitulo.trim();
-  const cajaX = d.cajaTexto.trim();
-  const conCaja = Boolean(cajaX);
-  const cw = soloFoto ? Math.min(rw, 560) : rw;
-  const cx = soloFoto ? W - M - cw : rx;
-  const hCaja = conCaja ? caja(ctx, cajaT, cajaX, cx, 0, cw, 24, p, false) : 0;
-  const fotoY = soloFoto ? y - 10 : 56;
-  const fotoH = abajo - fotoY - (conCaja ? hCaja + 24 : 0);
-  fotoProducto(ctx, r.foto, rx, fotoY, rw, fotoH, p);
-  if (conCaja) caja(ctx, cajaT, cajaX, cx, abajo - hCaja, cw, 24, p, true);
+  heroe(ctx, foto, original, zona, f, p, [rCaja, rCols].filter(Boolean) as Rect[]);
+  if (caja && rCaja) caja.dibujar(rCaja.x, rCaja.y);
+  if (cols && rCols) cols.dibujar(rCols.x, rCols.y);
 
-  const hCol = d.colores.length ? bloqueColores(ctx, d.colores, r.variantes, M, 0, izq, 130, "left", p, false) : 0;
-  const yCol = abajo - hCol;
-  const limite = d.colores.length ? yCol - 30 : abajo;
+  if (altoBen) beneficios(ctx, d, f, p, yBen, true, problemas);
+  franja(ctx, d, f, p, true, problemas);
 
-  for (const [i, b] of beneficiosValidos(d).entries()) {
-    const fin = beneficioFila(ctx, b, i, M, y, izq, p, false);
-    if (fin > limite) break;
-    y = beneficioFila(ctx, b, i, M, y, izq, p, true) + 28;
+  // El producto tiene que dominar: su zona ocupa (casi) la mitad del aviso o más.
+  if (zona.h * zona.w < f.W * f.H * 0.46) {
+    problemas.push("Hay demasiado texto y el producto queda chico: acortá el titular, los beneficios o la frase.");
   }
-  if (d.colores.length) bloqueColores(ctx, d.colores, r.variantes, M, Math.max(yCol, y), izq, 130, "left", p, true);
-
-  franja(ctx, W, y0F, hF, d, p);
-  return c;
-}
-
-// Historia 1080x1920: todo apilado y centrado, respetando las zonas que tapa Instagram.
-function dibujarHistoria(d: DatosPublicidad, r: Recursos, p: Paleta) {
-  const { w: W, h: H } = MEDIDAS.historia;
-  const { c, ctx } = nuevoLienzo(W, H);
-  fondo(ctx, W, H, p);
-
-  const M = 64;
-  const ancho = W - M * 2;
-  // La franja ocupa el pie; su texto queda arriba de la zona de "Enviar mensaje".
-  const hF = Math.max(altoFranja(d) + 110, 260);
-  const y0F = H - hF;
-
-  let y = 170;
-  y = titular(ctx, d.titular, M, y, ancho, 112, 54, 3, "center", p) + 22;
-  const talles = textoTalles(d.talles);
-  if (talles) y = pastilla(ctx, talles, M, y, ancho, 36, "center", p) + 36;
-
-  // De abajo hacia arriba: colores, beneficios y lo que queda para la foto.
-  const hCol = d.colores.length ? bloqueColores(ctx, d.colores, r.variantes, M, 0, ancho, 170, "center", p, false) : 0;
-  const yCol = y0F - 44 - hCol;
-  const bens = beneficiosValidos(d);
-  const gap = 24;
-  const colW = bens.length ? (ancho - gap * (bens.length - 1)) / bens.length : 0;
-  const hBen = bens.length ? Math.max(...bens.map((b, i) => beneficioColumna(ctx, b, i, 0, 0, colW, p, false))) : 0;
-  const yBen = (d.colores.length ? yCol - 44 : y0F - 44) - hBen;
-
-  const filaY = y - 10;
-  const filaH = (bens.length ? yBen - 30 : d.colores.length ? yCol - 30 : y0F - 44) - filaY;
-  const cajaT = d.cajaTitulo.trim();
-  const cajaX = d.cajaTexto.trim();
-  if (cajaX) {
-    const fw = 590;
-    const cw = ancho - fw - 10;
-    fotoProducto(ctx, r.foto, M - 20, filaY, fw, filaH, p);
-    const hCaja = caja(ctx, cajaT, cajaX, M + fw - 10, 0, cw, 24, p, false);
-    caja(ctx, cajaT, cajaX, M + fw - 10, filaY + Math.max(0, (filaH - hCaja) * 0.62), cw, 24, p, true);
-  } else {
-    fotoProducto(ctx, r.foto, M, filaY, ancho, filaH, p);
-  }
-
-  bens.forEach((b, i) => beneficioColumna(ctx, b, i, M + i * (colW + gap), yBen, colW, p, true));
-  if (d.colores.length) bloqueColores(ctx, d.colores, r.variantes, M, yCol, ancho, 170, "center", p, true);
-
-  franja(ctx, W, y0F, hF, d, p);
   return c;
 }
 
 function aBlob(c: HTMLCanvasElement): Promise<Blob> {
   return new Promise((ok, mal) =>
-    c.toBlob((b) => (b ? ok(b) : mal(new Error("No se pudo armar la publicidad."))), "image/jpeg", 0.92)
+    c.toBlob((b) => (b ? ok(b) : mal(new Error("No se pudo armar la publicidad."))), "image/jpeg", 0.93)
   );
 }
 
-// Arma el feed y la historia con la foto principal y (opcional) una foto por color.
+export type ResultadoPublicidad = Record<FormatoPublicidad, Blob> & {
+  // Lo que hay que corregir antes de guardar (textos que no entran, colores sin su foto).
+  problemas: string[];
+};
+
+// Arma el feed y la historia con la foto principal y (opcional) la foto de cada
+// color, en el mismo orden que d.colores.
 export async function armarPublicidad(
   d: DatosPublicidad,
   fotoPrincipal: string,
   fotosColores: (string | null)[] = []
-): Promise<Record<FormatoPublicidad, Blob>> {
+): Promise<ResultadoPublicidad> {
   if (!d.titular.trim()) throw new Error("Falta el titular (marca o nombre del producto).");
   const p = PALETAS.find((x) => x.id === d.paleta) || PALETAS[0];
-  const principal = await cargarImagen(fotoPrincipal);
-  const variantes = await Promise.all(
+  const problemas = revisarColores(d.colores, fotosColores);
+  const original = await cargarImagen(fotoPrincipal);
+  const imgs = await Promise.all(
     d.colores.map((_, i) => (fotosColores[i] ? cargarImagen(fotosColores[i]!).catch(() => null) : Promise.resolve(null)))
   );
-  const recorte = recortarFondo(principal);
-  const r: Recursos = {
-    foto: recorte
-      ? { fuente: recorte, w: recorte.width, h: recorte.height, recortada: true }
-      : { fuente: principal, w: principal.naturalWidth, h: principal.naturalHeight, recortada: false },
-    variantes,
-  };
-  const [feed, historia] = await Promise.all([aBlob(dibujarFeed(d, r, p)), aBlob(dibujarHistoria(d, r, p))]);
-  return { feed, historia };
+  if (d.colores.some((_, i) => fotosColores[i] && !imgs[i])) problemas.push("No se pudo cargar la foto de algún color: elegila de nuevo.");
+  const recorte = recortarFondo(original);
+  const foto: Foto = recorte
+    ? { fuente: recorte, w: recorte.width, h: recorte.height, recortada: true }
+    : { fuente: original, w: original.naturalWidth, h: original.naturalHeight, recortada: false };
+
+  const feed = dibujarAviso("feed", d, foto, original, imgs, p, problemas);
+  const historia = dibujarAviso("historia", d, foto, original, imgs, p, problemas);
+  const [bf, bh] = await Promise.all([aBlob(feed), aBlob(historia)]);
+  return { feed: bf, historia: bh, problemas: Array.from(new Set(problemas)) };
 }

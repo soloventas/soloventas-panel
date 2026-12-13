@@ -8,6 +8,7 @@ import {
   ORIGENES,
   armarPublicidad,
   publicidadDesdeProducto,
+  revisarColores,
   type DatosPublicidad,
   type FormatoPublicidad,
   type ProductoParaPublicidad,
@@ -16,10 +17,12 @@ import {
 const campo =
   "w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-navy";
 
-type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }>;
+type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }> & { problemas: string[] };
 
 // "Publicidad detallada": aviso de venta (feed + historia) armado con los datos
-// cargados del producto. Sin IA: no se inventa precio ni características.
+// cargados del producto y la foto real. Sin IA: no se inventa precio ni
+// características, y no se guarda si algún texto no entra o algún color no
+// tiene bien emparejada su foto.
 export default function PublicidadDetallada({
   productoId,
   producto,
@@ -44,10 +47,19 @@ export default function PublicidadDetallada({
   const [otroOrigen, setOtroOrigen] = useState(false);
 
   const principal = fotos.find((f) => f.id === fotoId) || fotos[0];
+  // Cualquier cambio deja vieja la vista previa: hay que volver a armarla
+  // (así nunca se guarda algo distinto de lo que se ve en los controles).
   const poner = (c: Partial<DatosPublicidad>) => {
     setDatos((d) => ({ ...d, ...c }));
+    setResultado(null);
     setGuardadas(false);
   };
+
+  // Control de colores en vivo: o todos con su foto o ninguno, y sin fotos repetidas.
+  const problemasColores = revisarColores(
+    datos.colores,
+    datos.colores.map((c) => fotosColor[c] || null)
+  );
 
   // Libera las vistas previas viejas.
   useEffect(
@@ -82,6 +94,7 @@ export default function PublicidadDetallada({
       setResultado({
         feed: { blob: piezas.feed, url: URL.createObjectURL(piezas.feed) },
         historia: { blob: piezas.historia, url: URL.createObjectURL(piezas.historia) },
+        problemas: piezas.problemas,
       });
       setGuardadas(false);
     } catch (e) {
@@ -91,7 +104,7 @@ export default function PublicidadDetallada({
   }
 
   async function guardar() {
-    if (!resultado) return;
+    if (!resultado || resultado.problemas.length) return;
     setError("");
     setGuardando(true);
     try {
@@ -134,13 +147,19 @@ export default function PublicidadDetallada({
             </p>
 
             <div>
-              <p className="text-xs font-medium text-gray-700 mb-1.5">Foto del producto (va al costado)</p>
+              <p className="text-xs font-medium text-gray-700 mb-1.5">
+                Foto principal (la protagonista: va grande y centrada · mejor si es sobre fondo blanco)
+              </p>
               <div className="flex flex-wrap gap-2">
                 {fotos.map((f) => (
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => setFotoId(f.id)}
+                    onClick={() => {
+                      setFotoId(f.id);
+                      setResultado(null);
+                      setGuardadas(false);
+                    }}
                     className={`h-16 w-16 overflow-hidden rounded-md border-2 ${
                       principal?.id === f.id ? "border-navy" : "border-transparent"
                     }`}
@@ -160,6 +179,10 @@ export default function PublicidadDetallada({
               <label className="text-xs font-medium text-gray-700">
                 Talles
                 <input value={datos.talles} onChange={(e) => poner({ talles: e.target.value.slice(0, 30) })} className={`${campo} mt-1`} placeholder="Sin talles cargados" />
+              </label>
+              <label className="text-xs font-medium text-gray-700 sm:col-span-2">
+                Frase destacada (opcional)
+                <input value={datos.frase} onChange={(e) => poner({ frase: e.target.value.slice(0, 50) })} className={`${campo} mt-1`} placeholder="Ej.: ¡Un talle para cada pie!" />
               </label>
             </div>
 
@@ -186,27 +209,48 @@ export default function PublicidadDetallada({
               {datos.colores.length === 0 ? (
                 <p className="text-xs text-gray-500">El producto no tiene colores cargados: este bloque no aparece.</p>
               ) : (
-                datos.colores.map((c) => (
-                  <div key={c} className="flex items-center gap-2">
-                    <span className="w-28 truncate text-sm text-gray-800">{c}</span>
-                    <select
-                      value={fotosColor[c] || ""}
-                      onChange={(e) => {
-                        setFotosColor((m) => ({ ...m, [c]: e.target.value }));
-                        setGuardadas(false);
-                      }}
-                      className={`${campo} sm:w-64`}
-                    >
-                      <option value="">Muestra de color</option>
-                      {fotos.map((f, i) => (
-                        <option key={f.id} value={f.id}>
-                          Foto {i + 1}
-                          {f.nombre ? ` · ${f.nombre}` : ""}
-                        </option>
+                <>
+                  <p className="text-[11px] text-gray-500">
+                    Para mostrar miniaturas, elegí la foto de <b>cada</b> color (una distinta para cada uno). Si no,
+                    dejalos todos en “Muestra de color”.
+                  </p>
+                  {datos.colores.map((c) => {
+                    const elegida = fotos.find((f) => f.id === fotosColor[c]);
+                    return (
+                      <div key={c} className="flex items-center gap-2">
+                        <span className="w-28 truncate text-sm text-gray-800">{c}</span>
+                        <select
+                          value={fotosColor[c] || ""}
+                          onChange={(e) => {
+                            setFotosColor((m) => ({ ...m, [c]: e.target.value }));
+                            setResultado(null);
+                            setGuardadas(false);
+                          }}
+                          className={`${campo} sm:w-64`}
+                        >
+                          <option value="">Muestra de color</option>
+                          {fotos.map((f, i) => (
+                            <option key={f.id} value={f.id}>
+                              Foto {i + 1}
+                              {f.nombre ? ` · ${f.nombre}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                        {elegida && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={elegida.url} alt={c} className="h-10 w-10 rounded border border-gray-200 object-cover" />
+                        )}
+                      </div>
+                    );
+                  })}
+                  {problemasColores.length > 0 && (
+                    <ul className="list-disc rounded-md bg-red-50 py-2 pl-7 pr-3 text-xs text-red-700">
+                      {problemasColores.map((p) => (
+                        <li key={p}>{p}</li>
                       ))}
-                    </select>
-                  </div>
-                ))
+                    </ul>
+                  )}
+                </>
               )}
             </div>
 
@@ -316,6 +360,7 @@ export default function PublicidadDetallada({
                   setDatos(inicial);
                   setFotosColor({});
                   setOtroOrigen(false);
+                  setResultado(null);
                 }}
                 className="text-xs text-gray-600 underline"
               >
@@ -334,18 +379,32 @@ export default function PublicidadDetallada({
                       <img src={resultado[f].url} alt={MEDIDAS[f].nombre} className="w-full rounded-md border border-gray-200" />
                       <figcaption className="flex items-center justify-between text-xs text-gray-600">
                         {MEDIDAS[f].nombre}
-                        <a href={resultado[f].url} download={`publicidad-${f}.jpg`} className="font-semibold text-navy underline">
-                          Descargar
-                        </a>
+                        {resultado.problemas.length === 0 && (
+                          <a href={resultado[f].url} download={`publicidad-${f}.jpg`} className="font-semibold text-navy underline">
+                            Descargar
+                          </a>
+                        )}
                       </figcaption>
                     </figure>
                   ))}
                 </div>
+                {resultado.problemas.length > 0 ? (
+                  <div className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
+                    <p className="font-semibold mb-1">Antes de guardar, corregí esto y volvé a armarla:</p>
+                    <ul className="list-disc pl-5">
+                      {resultado.problemas.map((p) => (
+                        <li key={p}>{p}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-xs text-green-700">✓ Revisado: los textos entran completos y cada color coincide con su foto.</p>
+                )}
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={guardar}
-                    disabled={guardando || guardadas}
+                    disabled={guardando || guardadas || resultado.problemas.length > 0}
                     className="rounded-md border border-navy px-4 py-2 text-sm font-semibold text-navy disabled:opacity-50"
                   >
                     {guardadas ? "✓ Guardadas en las fotos" : guardando ? "Guardando…" : "Guardar las dos en las fotos del producto"}
