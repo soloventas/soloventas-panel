@@ -15,6 +15,9 @@ export const META_SCOPES = [
   "instagram_basic",
   "instagram_content_publish",
   "business_management",
+  // Estadísticas para "Listados": seguidores ganados/perdidos y vistas.
+  "instagram_manage_insights",
+  "read_insights",
 ];
 
 export function metaConfigurado() {
