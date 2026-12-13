@@ -1,15 +1,72 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { CLAVE_CF, CLAVE_FAL, cuentaCFValida } from "@/lib/claves-ia";
+import {
+  CLAVE_CF,
+  CLAVE_FAL,
+  CLAVE_GEMINI,
+  CLAVE_GROQ,
+  CLAVE_POLLINATIONS,
+  cuentaCFValida,
+} from "@/lib/claves-ia";
 
-// Conectar las IAs una sola vez desde el panel: Cloudflare (gratis, obligatoria)
-// y fal.ai (paga, opcional). Las claves nunca se devuelven al navegador.
+// Conectar las IAs una sola vez desde el panel: Cloudflare (gratis, obligatoria),
+// las gratis de respaldo (Groq, Gemini, Pollinations) y fal.ai (paga, opcional).
+// Las claves nunca se devuelven al navegador.
+
+// Cada prueba devuelve el mensaje de error, o "" si la clave anda.
+async function probarListado(url: string, headers: Record<string, string>, nombre: string) {
+  const r = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(15000) });
+  if (r.ok) return "";
+  if (r.status === 401 || r.status === 403 || r.status === 400) {
+    return `${nombre} no aceptó la clave. Copiala de nuevo y pegala completa.`;
+  }
+  return `${nombre} respondió con un error (${r.status}). Probá de nuevo en un rato.`;
+}
+
+const RESPALDOS: Record<string, { clave: string; nombre: string; probar: (k: string) => Promise<string> }> = {
+  groq: {
+    clave: CLAVE_GROQ,
+    nombre: "Groq",
+    probar: (k) => probarListado("https://api.groq.com/openai/v1/models", { Authorization: `Bearer ${k}` }, "Groq"),
+  },
+  gemini: {
+    clave: CLAVE_GEMINI,
+    nombre: "Gemini",
+    probar: (k) =>
+      probarListado("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", { "x-goog-api-key": k }, "Gemini"),
+  },
+  pollinations: {
+    clave: CLAVE_POLLINATIONS,
+    nombre: "Pollinations",
+    // La lista de modelos es pública: solo se revisa que sea la clave secreta (sk_).
+    probar: async (k) =>
+      k.startsWith("sk_") ? "" : "Usá la clave secreta de Pollinations (empieza con sk_), no la pk_.",
+  },
+};
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
 
   const { proveedor, cuenta, token } = await req.json().catch(() => ({}));
+
+  // IA gratis de respaldo: se prueba la clave antes de guardarla.
+  const respaldo = RESPALDOS[String(proveedor)];
+  if (respaldo) {
+    const clave = String(token || "").trim();
+    if (clave.length < 20) {
+      return NextResponse.json({ error: `Pegá la clave completa de ${respaldo.nombre}.` }, { status: 400 });
+    }
+    const error = await respaldo.probar(clave).catch(() => `No se pudo hablar con ${respaldo.nombre}. Probá de nuevo.`);
+    if (error) return NextResponse.json({ error }, { status: 400 });
+    await prisma.integracionRed.upsert({
+      where: { clave: respaldo.clave },
+      create: { clave: respaldo.clave, nombre: respaldo.nombre, accessToken: clave },
+      update: { accessToken: clave },
+    });
+    return NextResponse.json({ ok: true });
+  }
+
   if (proveedor === "fal") {
     const clave = String(token || "").trim();
     if (clave.length < 20) {
@@ -68,7 +125,8 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "No autorizado." }, { status: 401 });
-  const fal = req.nextUrl.searchParams.get("proveedor") === "fal";
-  await prisma.integracionRed.deleteMany({ where: { clave: fal ? CLAVE_FAL : CLAVE_CF } });
+  const proveedor = req.nextUrl.searchParams.get("proveedor") || "";
+  const clave = RESPALDOS[proveedor]?.clave || (proveedor === "fal" ? CLAVE_FAL : CLAVE_CF);
+  await prisma.integracionRed.deleteMany({ where: { clave } });
   return NextResponse.json({ ok: true });
 }
