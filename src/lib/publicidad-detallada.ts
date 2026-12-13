@@ -29,7 +29,7 @@ import {
   type EscenaId,
 } from "./escenas";
 import { escalarNitido, revisarResolucion, type CalidadFoto } from "./escalado";
-import { revisarOrtografia, textoDeFalta, type TextoARevisar } from "./ortografia";
+import { revisarOrtografia, type Falta, type TextoARevisar } from "./ortografia";
 import {
   COLORES,
   FUENTE,
@@ -887,11 +887,14 @@ function aBlob(c: HTMLCanvasElement): Promise<Blob> {
 }
 
 export type ResultadoPublicidad = Record<FormatoPublicidad, Blob> & {
-  // Lo que hay que corregir antes de guardar (faltas de ortografía, textos que no
-  // entran, colores sin su foto, foto demasiado chica).
+  // Lo que hay que corregir antes de guardar (textos que no entran, colores sin
+  // su foto, foto demasiado chica). La ortografía NO está acá: ver `sugerencias`.
   problemas: string[];
   // Avisos que no impiden guardar (foto algo chica, ortografía sin revisar).
   avisos: string[];
+  // Sugerencias de ortografía: se muestran, pero no impiden guardar (el texto
+  // final lo decide el usuario, también el del titular y la marca).
+  sugerencias: Falta[];
   // Escena usada (útil cuando se eligió "auto").
   escena: Escena;
 };
@@ -910,7 +913,8 @@ export async function armarPublicidad(
   const e = buscarEscena(d.escena || "auto", [d.titular, d.frase, ...d.beneficios.map((b) => `${b.titulo} ${b.texto}`)].join(" "));
   const avisos: string[] = [];
 
-  // 1. Ortografía, antes de armar: cada falta con su corrección sugerida.
+  // 1. Ortografía, antes de armar: cada posible falta con su corrección sugerida.
+  // Son sugerencias: no impiden guardar.
   const ignorar = [d.marcaAgua, ...(opciones.ignorar || [])].filter(Boolean);
   const ortografia = revisarOrtografia(textosParaRevisar(d), ignorar);
 
@@ -940,8 +944,14 @@ export async function armarPublicidad(
 
   const revision = await ortografia;
   if (!revision.ok) avisos.push("No se pudo revisar la ortografía (el revisor no respondió): leé los textos con atención antes de guardar.");
-  problemas.unshift(...revision.faltas.map(textoDeFalta));
 
   const [bf, bh] = await Promise.all([aBlob(feed.lienzo), aBlob(historia.lienzo)]);
-  return { feed: bf, historia: bh, problemas: Array.from(new Set(problemas)), avisos, escena: e };
+  return {
+    feed: bf,
+    historia: bh,
+    problemas: Array.from(new Set(problemas)),
+    avisos,
+    sugerencias: revision.faltas,
+    escena: e,
+  };
 }
