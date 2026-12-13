@@ -62,6 +62,42 @@ async function prepararFoto(archivo: File): Promise<File> {
   }
 }
 
+// ¿La foto ya viene sin fondo (PNG/WEBP con transparencia, por ejemplo hecha
+// con "Quitar fondo" de Paint)? Se mira si la mayor parte del borde es transparente.
+async function tieneFondoTransparente(archivo: File) {
+  if (archivo.type !== "image/png" && archivo.type !== "image/webp") return false;
+  try {
+    const img = await createImageBitmap(archivo);
+    const escala = Math.min(1, 400 / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * escala));
+    const h = Math.max(1, Math.round(img.height * escala));
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let transparentes = 0;
+    let total = 0;
+    const mirar = (x: number, y: number) => {
+      total++;
+      if (d[(y * w + x) * 4 + 3] < 16) transparentes++;
+    };
+    for (let x = 0; x < w; x++) {
+      mirar(x, 0);
+      mirar(x, h - 1);
+    }
+    for (let y = 0; y < h; y++) {
+      mirar(0, y);
+      mirar(w - 1, y);
+    }
+    return transparentes / total > 0.6;
+  } catch {
+    return false;
+  }
+}
+
 function nombreSeguro(nombre: string) {
   return nombre
     .normalize("NFD")
@@ -189,6 +225,23 @@ export default function MediaManager({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || "No se pudo guardar el archivo.");
+
+        // Foto ya sin fondo: además del JPG (que pide Instagram) se guarda la
+        // copia transparente original, para que los avisos usen ese recorte tal
+        // cual, gratis y sin pasar por la IA paga.
+        if (tipo === "FOTO" && (data as Media)?.id && (await tieneFondoTransparente(original))) {
+          try {
+            await upload(`productos/${productoId}/foto-pro/${(data as Media).id}-sinfondo.png`, original, {
+              access: "public",
+              handleUploadUrl: "/api/media/upload",
+              clientPayload: JSON.stringify({ productoId, tipo }),
+              contentType: original.type,
+              multipart: original.size > 8 * 1024 * 1024,
+            });
+          } catch {
+            // Si no se pudo guardar la copia, el aviso usa la edición con IA como siempre.
+          }
+        }
 
         setMedia((prev) => [...prev, data as Media]);
         actualizarSubida(clave, { estado: "listo", porcentaje: 100 });
