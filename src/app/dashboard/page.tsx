@@ -41,10 +41,7 @@ export default async function DashboardPage() {
         </h2>
         <ul className="text-sm text-gray-600 space-y-1.5">
           <li>Marketing: carga manual habilitada (agente de IA — próxima etapa).</li>
-          <li>
-            Calidad: {pendientes} pieza(s) esperando aprobación en{" "}
-            <span className="text-navy font-medium">Contenido para aprobar</span>.
-          </li>
+          <li>Calidad: {pendientes} pieza(s) esperando aprobación.</li>
           <li>Crecimiento: no conectado todavía (Etapa 4).</li>
           <li>Atención y ventas: no conectado todavía (Etapa 3).</li>
         </ul>
