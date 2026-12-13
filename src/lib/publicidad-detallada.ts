@@ -418,7 +418,8 @@ function titular(ctx: Ctx, t: string, f: Formato, p0: Paleta, y: number, problem
       }
     }
   }
-  problemas.push("El titular es muy largo y no entra: acortalo.");
+  // No se corta ni se bloquea: va completo con la letra más chica.
+  problemas.push("El titular es largo: quedó con letra más chica (si querés que se vea más grande, acortalo).");
   let yy = y;
   partes.forEach((x, i) => {
     yy = escribir(ctx, ajustar(ctx, x, ancho, f.titular[1], f.titular[1], 9, 900), f.M, yy, ancho, i === 0 ? p.fuerte : p.acento, "center", 1.02);
@@ -815,7 +816,9 @@ function dibujarAviso(
   imgs: (HTMLImageElement | null)[],
   p: Paleta,
   e: Escena,
-  problemas: string[]
+  problemas: string[],
+  // Avisos que no bloquean: el titular (lo escribís como quieras) y el tamaño del producto.
+  avisos: string[]
 ) {
   const f = FORMATOS[formato];
   const { c, ctx } = nuevoLienzo(f.W, f.H);
@@ -854,7 +857,7 @@ function dibujarAviso(
   }
 
   // Arriba: titular y chips (ahora sí, sobre la escena).
-  const yTitular = titular(ctx, d.titular, f, p, f.arriba, problemas, oscuro);
+  const yTitular = titular(ctx, d.titular, f, p, f.arriba, avisos, oscuro);
   if (conChips) chips(ctx, d, f, p, yTitular + Math.round(16 * f.e), problemas, oscuro);
 
   heroe(ctx, foto, original, zona, r, p, e);
@@ -875,7 +878,7 @@ function dibujarAviso(
 
   // El producto tiene que dominar: su zona ocupa (casi) la mitad del aviso o más.
   if (zona.h * zona.w < f.W * f.H * 0.46) {
-    problemas.push("Hay demasiado texto y el producto queda chico: acortá el titular, los beneficios o la frase.");
+    avisos.push("Hay demasiado texto y el producto queda chico: acortá el titular, los beneficios o la frase.");
   }
   return { lienzo: c, factor: factorDeAgrandado(foto, r) };
 }
@@ -906,7 +909,9 @@ export async function armarPublicidad(
   d: DatosPublicidad,
   fotoPrincipal: string,
   fotosColores: (string | null)[] = [],
-  opciones: { ignorar?: string[] } = {}
+  // recorteIA: el producto ya recortado y escalado con IA (lib/foto-pro.ts). Si
+  // no viene, se usa el recorte gratis del navegador.
+  opciones: { ignorar?: string[]; recorteIA?: HTMLCanvasElement | null } = {}
 ): Promise<ResultadoPublicidad> {
   if (!d.titular.trim()) throw new Error("Falta el titular (marca o nombre del producto).");
   const p = PALETAS.find((x) => x.id === d.paleta) || PALETAS[0];
@@ -924,15 +929,17 @@ export async function armarPublicidad(
     d.colores.map((_, i) => (fotosColores[i] ? cargarImagen(fotosColores[i]!).catch(() => null) : Promise.resolve(null)))
   );
   if (d.colores.some((_, i) => fotosColores[i] && !imgs[i])) problemas.push("No se pudo cargar la foto de algún color: elegila de nuevo.");
-  const recorte = recortarFondo(original);
+  const recorte = opciones.recorteIA || recortarFondo(original);
   const foto: Foto = recorte
     ? { fuente: recorte, w: recorte.width, h: recorte.height, recortada: true }
     : { fuente: original, w: original.naturalWidth, h: original.naturalHeight, recortada: false };
 
-  const feed = dibujarAviso("feed", d, foto, original, imgs, p, e, problemas);
-  const historia = dibujarAviso("historia", d, foto, original, imgs, p, e, problemas);
+  const feed = dibujarAviso("feed", d, foto, original, imgs, p, e, problemas, avisos);
+  const historia = dibujarAviso("historia", d, foto, original, imgs, p, e, problemas, avisos);
 
   // 2. Resolución: si la foto es chica se mejoró al dibujarla; acá se avisa.
+  // El factor se mide sobre la foto que se dibuja: si se escaló con IA, ya
+  // tiene más resolución y el aviso solo salta si aun así queda chica.
   const calidad: CalidadFoto = {
     ancho: original.naturalWidth,
     alto: original.naturalHeight,
@@ -950,7 +957,7 @@ export async function armarPublicidad(
     feed: bf,
     historia: bh,
     problemas: Array.from(new Set(problemas)),
-    avisos,
+    avisos: Array.from(new Set(avisos)),
     sugerencias: revision.faltas,
     escena: e,
   };
