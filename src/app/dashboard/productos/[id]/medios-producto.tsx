@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import MediaManager, { type Media } from "./media-manager";
 import PublicidadDetallada from "./publicidad-detallada";
+import VideoModeloIA from "./video-modelo-ia";
 import type { ProductoParaPublicidad } from "@/lib/publicidad-detallada";
 
 // Fotos del producto + "Publicidad detallada": lo recién subido aparece enseguida
@@ -34,6 +35,8 @@ export default function MediosProducto({
     () => media.filter((m) => m.tipo === "FOTO" && m.aprobado !== false && m.origen !== "IA"),
     [media]
   );
+  // Para arrancar el clip de IA sirve cualquier foto (mejor una con modelo).
+  const todasLasFotos = useMemo(() => media.filter((m) => m.tipo === "FOTO"), [media]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -43,6 +46,13 @@ export default function MediosProducto({
         producto={datosPublicidad}
         fotos={fotosReales}
         onGuardadas={recargar}
+      />
+      <VideoModeloIA
+        productoId={productoId}
+        producto={datosPublicidad}
+        fotos={todasLasFotos}
+        fotosReales={fotosReales}
+        onGuardado={recargar}
       />
     </div>
   );

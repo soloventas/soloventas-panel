@@ -22,6 +22,7 @@ export function marcaDeAgua(
     tam: number; // tamaño de letra del sello
     sello?: { x: number; y: number; alinear: "left" | "right" } | null;
     intensidad?: number; // 1 = normal
+    web?: string; // si viene, va debajo del sello, más chica
   }
 ) {
   const t = textoMarca(marca);
@@ -82,6 +83,28 @@ export function marcaDeAgua(
     ctx.fillStyle = `rgba(255,255,255,${Math.min(1, 0.92 * k)})`;
     ctx.textAlign = "center";
     ctx.fillText(texto, x + w / 2, y + h / 2 + 1);
+
+    const web = (opciones.web || "").trim();
+    if (web) {
+      const tw = Math.round(tam * 0.78);
+      ctx.font = `700 ${tw}px ${FUENTE}`;
+      const ww = ctx.measureText(web).width + tw * 1.2;
+      const wh = tw * 1.75;
+      const wx = opciones.sello.alinear === "right" ? opciones.sello.x - ww : opciones.sello.x;
+      const wy = y + h + tam * 0.35;
+      const wr = wh / 2;
+      ctx.fillStyle = `rgba(0,0,0,${0.32 * k})`;
+      ctx.beginPath();
+      ctx.moveTo(wx + wr, wy);
+      ctx.arcTo(wx + ww, wy, wx + ww, wy + wh, wr);
+      ctx.arcTo(wx + ww, wy + wh, wx, wy + wh, wr);
+      ctx.arcTo(wx, wy + wh, wx, wy, wr);
+      ctx.arcTo(wx, wy, wx + ww, wy, wr);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(1, 0.9 * k)})`;
+      ctx.fillText(web, wx + ww / 2, wy + wh / 2 + 1);
+    }
   }
   ctx.restore();
 }

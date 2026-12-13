@@ -148,6 +148,7 @@ export async function POST(req: NextRequest) {
     texto?: string;
     textoPos?: TextoPosId;
     estilos?: string[];
+    paraReel?: boolean; // clip para "Video con modelo IA y publicidad"
   };
 
   const { productoId, tipo } = body;
@@ -258,10 +259,14 @@ export async function POST(req: NextRequest) {
       escenaPersonalizada: body.escenaPersonalizada,
       persona,
       extra: body.extra,
-      texto,
+      texto: body.paraReel ? "" : texto,
       textoPos,
+      paraReel: body.paraReel === true,
     });
-    pedidos.push({ prompt, input: modelo.armar({ prompt, urls, formato, duracion, conTexto }) });
+    pedidos.push({
+      prompt,
+      input: modelo.armar({ prompt, urls, formato: body.paraReel ? "9:16" : formato, duracion, conTexto: body.paraReel ? false : conTexto }),
+    });
   }
 
   try {

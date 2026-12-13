@@ -35,7 +35,7 @@ export async function achicarFoto(url: string, maximo = 500): Promise<Blob> {
   );
 }
 
-function tipoDeVideo(conAudio: boolean) {
+export function tipoDeVideo(conAudio: boolean) {
   const opciones = conAudio
     ? [
         "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
@@ -97,7 +97,7 @@ export type OpcionesVideo = {
   onProgreso?: (p: number) => void;
 };
 
-function caja(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function caja(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -252,8 +252,8 @@ function dibujarCierre(ctx: CanvasRenderingContext2D, W: number, H: number, k: n
 
 // ---- Apertura: el envase se abre y aparece la marca ----
 
-const suave = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-const tramo = (k: number, desde: number, hasta: number) => suave((k - desde) / (hasta - desde));
+export const suave = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+export const tramo =(k: number, desde: number, hasta: number) => suave((k - desde) / (hasta - desde));
 
 // k va de 0 a 1 durante la apertura. La caja cae, la tapa se levanta y sale
 // volando, sale luz de adentro y la marca sube desde el envase y se agranda.

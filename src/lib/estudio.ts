@@ -480,9 +480,14 @@ export function promptVideo(opciones: {
   extra?: string;
   accion?: AccionUgcId;
   detalle?: string;
+  // Clip para "Video con modelo IA y publicidad": sin ninguna letra (los
+  // textos los pone el panel encima) y con lugar libre arriba y abajo.
+  paraReel?: boolean;
 } & TextoImagen) {
   const escena = escenaEn(opciones.escena, opciones.escenaPersonalizada || "");
-  const textoPedido = instruccionTexto(opciones, true);
+  const textoPedido = opciones.paraReel
+    ? "Vertical 9:16 framing. Do not show any on-screen text, captions, subtitles, letters, numbers, stickers, graphics, added logos or watermarks: the texts are added later. Keep the person and the product in the center of the frame, leaving the top and bottom areas calm and uncluttered."
+    : instruccionTexto(opciones, true);
   let base = "";
   if (opciones.tipo === "ugc") {
     const quien = opciones.persona === "hombre" ? "adult man" : "adult woman";
