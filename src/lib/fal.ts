@@ -50,6 +50,23 @@ export async function enviarAFal(modelo: string, input: Record<string, unknown>)
   return { statusUrl: data.status_url as string, responseUrl: data.response_url as string };
 }
 
+// Corre un modelo y espera el resultado (para trabajos cortos, como recortar o
+// escalar una foto). Devuelve la URL de la imagen que genera.
+export async function ejecutarFal(modelo: string, input: Record<string, unknown>, segundos = 90): Promise<string> {
+  const data = await leer(
+    await fetch(`https://fal.run/${modelo}`, {
+      method: "POST",
+      headers: await cabeceras(),
+      body: JSON.stringify(input),
+      cache: "no-store",
+      signal: AbortSignal.timeout(segundos * 1000),
+    })
+  );
+  const url = data?.image?.url || data?.images?.[0]?.url;
+  if (typeof url !== "string" || !url) throw new Error("fal.ai no devolvió la imagen.");
+  return url;
+}
+
 export async function estadoFal(statusUrl: string): Promise<string> {
   const data = await leer(
     await fetch(statusUrl, { headers: await cabeceras(), cache: "no-store" })
