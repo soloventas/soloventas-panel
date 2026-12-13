@@ -24,6 +24,46 @@ export async function claveFal(): Promise<string | null> {
   return fila?.accessToken || process.env.FAL_KEY || null;
 }
 
+// IA gratis de respaldo: cuando se termina el cupo de una, el panel usa la
+// siguiente. Cada una guarda solo su clave (accessToken).
+// - Groq (textos): console.groq.com · Gemini (textos): aistudio.google.com
+// - Pollinations (fotos): enter.pollinations.ai
+export const CLAVE_GROQ = "ia-groq";
+export const CLAVE_GEMINI = "ia-gemini";
+export const CLAVE_POLLINATIONS = "ia-pollinations";
+
+const ENV: Record<string, string | undefined> = {
+  [CLAVE_GROQ]: process.env.GROQ_API_KEY,
+  [CLAVE_GEMINI]: process.env.GEMINI_API_KEY,
+  [CLAVE_POLLINATIONS]: process.env.POLLINATIONS_KEY,
+};
+
+export async function claveDe(clave: string): Promise<string | null> {
+  const fila = await prisma.integracionRed
+    .findUnique({ where: { clave }, select: { accessToken: true } })
+    .catch(() => null);
+  return fila?.accessToken || ENV[clave] || null;
+}
+
+// Qué IA gratis están conectadas.
+export async function iasGratis() {
+  const [cloudflare, groq, gemini, pollinations] = await Promise.all([
+    credencialesCF().then(Boolean),
+    claveDe(CLAVE_GROQ).then(Boolean),
+    claveDe(CLAVE_GEMINI).then(Boolean),
+    claveDe(CLAVE_POLLINATIONS).then(Boolean),
+  ]);
+  return {
+    cloudflare,
+    groq,
+    gemini,
+    pollinations,
+    // Hay alguna para fotos / para textos.
+    fotos: cloudflare || pollinations,
+    textos: cloudflare || groq || gemini,
+  };
+}
+
 // El Account ID de Cloudflare son 32 letras y números (0-9, a-f).
 export function cuentaCFValida(cuenta: string) {
   return /^[0-9a-f]{32}$/i.test(cuenta.trim());
