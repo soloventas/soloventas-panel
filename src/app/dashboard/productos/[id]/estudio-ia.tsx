@@ -30,6 +30,7 @@ import { type DatosFichaFoto } from "@/lib/ficha-foto";
 import { armarPublicidad, publicidadDesdeFicha, separarColores } from "@/lib/publicidad-detallada";
 import { elegirEscena } from "@/lib/escenas";
 import { textoDeFalta } from "@/lib/ortografia";
+import { COSTO_ESCALADO, COSTO_RECORTE, LADO_ESCALADO, dolares, prepararFotoPro } from "@/lib/foto-pro";
 import { armarCollage, detallesDeDescripcion, hayTexto, ponerTextoEnFoto, type TextoFoto } from "@/lib/texto-foto";
 import { MODELOS_GRATIS } from "@/lib/cloudflare-ia";
 import {
@@ -845,12 +846,16 @@ export default function EstudioIA({
         // El panel dibuja el aviso con la foto real (la IA solo propone textos).
         // Cada color lleva la foto que se le eligió, nunca una por orden.
         const colores = separarColores(datos.colores);
+        // Edición profesional con IA de la foto (recorte Bria + escalado Recraft).
+        // Calidad siempre al 100%: si la IA no puede, no se guarda.
+        const pro = await prepararFotoPro(productoId, seleccionadas[0].id, seleccionadas[0].url);
+        if (pro.aviso) throw new Error(pro.aviso);
         const piezas = await armarPublicidad(
           // La escena de estudio sale de lo que es el producto (nombre y descripción).
           { ...publicidadDesdeFicha(datos, marcaProducto), escena: elegirEscena(`${producto} ${descripcion} ${datos.titulo}`) },
           seleccionadas[0].url,
           colores.map((c) => seleccionadas.find((f) => f.id === fotosColorFicha[c])?.url || null),
-          { ignorar: [producto, marcaProducto] }
+          { ignorar: [producto, marcaProducto], recorteIA: pro.lienzo }
         );
         if (piezas.problemas.length) {
           throw new Error(`Antes de guardar, corregí esto: ${piezas.problemas.join(" ")}`);
@@ -1970,7 +1975,11 @@ export default function EstudioIA({
                   ? "↻ Armar otro collage"
                   : "🧩 Juntar las fotos"}
               </button>
-              <span className="text-xs text-green-900">Gratis · tarda unos segundos</span>
+              <span className="text-xs text-green-900">
+                {esDetallada
+                  ? `Edición profesional con IA (fal.ai): recorte ${dolares(COSTO_RECORTE)} + escalado ${dolares(COSTO_ESCALADO)} si la foto mide menos de ${LADO_ESCALADO} px · se cobra solo la primera vez con cada foto · tarda unos segundos`
+                  : "Gratis · tarda unos segundos"}
+              </span>
             </div>
           ) : eleccion.clase === "panel" ? (
             <div className="rounded-lg border border-green-200 bg-green-50/60 p-4 flex flex-col gap-3">
