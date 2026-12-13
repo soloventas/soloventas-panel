@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { esIgnorada } from "@/lib/ortografia";
 
 export const maxDuration = 30;
 
@@ -39,8 +40,9 @@ export async function POST(req: NextRequest) {
     .slice(0, 30)
     .map((t) => ({ campo: String(t.campo || "").slice(0, 60), texto: t.texto.slice(0, 400) }));
   if (!lista.length) return NextResponse.json({ faltas: [] });
-  // Marcas y nombres propios del producto: no son faltas aunque el diccionario no los conozca.
-  const ign = new Set((Array.isArray(ignorar) ? ignorar : []).flatMap((p) => String(p).toLowerCase().split(/\s+/)).filter(Boolean));
+  // Marcas y nombres propios del producto: no son faltas aunque el diccionario no
+  // los conozca (sin importar mayúsculas, tildes ni signos).
+  const ign = (Array.isArray(ignorar) ? ignorar : []).map((p) => String(p));
 
   // Todos los textos en un solo pedido, separados por renglones en blanco.
   let texto = "";
@@ -78,7 +80,7 @@ export async function POST(req: NextRequest) {
       const tramo = tramos.find((t) => m.offset >= t.desde && m.offset < t.hasta);
       if (!tramo) return null;
       const error = tramo.original.slice(m.offset - tramo.desde, m.offset - tramo.desde + m.length);
-      if (!error.trim() || error.toLowerCase().split(/\s+/).every((p) => ign.has(p))) return null;
+      if (!error.trim() || esIgnorada(error, ign)) return null;
       const sug = m.replacements?.[0]?.value || "";
       return {
         campo: tramo.campo,
