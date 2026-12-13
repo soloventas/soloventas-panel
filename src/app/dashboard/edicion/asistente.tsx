@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Media } from "../productos/[id]/media-manager";
 import SeccionMedios from "../productos/[id]/seccion-medios";
-import ConectarIAs from "./conectar-ias";
+import ConectarIAs, { type IAsRespaldo } from "./conectar-ias";
 import Navegacion from "./navegacion";
 import { PASOS } from "./pasos";
 
@@ -14,6 +14,7 @@ export default function Asistente({
   pasoInicial,
   cfActivo,
   falActivo,
+  respaldos,
   iaActiva,
   productos,
   buscar,
@@ -22,6 +23,7 @@ export default function Asistente({
   pasoInicial: number;
   cfActivo: boolean;
   falActivo: boolean;
+  respaldos?: IAsRespaldo;
   iaActiva: boolean;
   productos: ProductoLista[];
   buscar: string;
@@ -103,7 +105,7 @@ export default function Asistente({
 
         {paso === 1 && (
           <>
-            <ConectarIAs cf={cfActivo} fal={falActivo} />
+            <ConectarIAs cf={cfActivo} fal={falActivo} respaldos={respaldos} />
             <Navegacion
               onSiguiente={() => irA(2)}
               aviso={
