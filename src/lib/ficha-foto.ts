@@ -142,8 +142,73 @@ function dibujarEstudio(ctx: CanvasRenderingContext2D, W: number, alto: number, 
   ctx.fillRect(0, mesa, W, 2);
 }
 
-// Saca el fondo blanco o muy claro que toca los bordes de la foto (fotos de
-// producto sobre fondo blanco). Si la foto no tiene ese fondo, devuelve null.
+// Relleno desde los bordes de la foto: marca (1) todo lo conectado al borde
+// donde `pasa(k)` es verdadero.
+function rellenarDesdeBorde(w: number, h: number, pasa: (k: number) => boolean) {
+  const marca = new Uint8Array(w * h);
+  const pila = new Int32Array(w * h);
+  let tope = 0;
+  const empujar = (k: number) => {
+    if (!marca[k] && pasa(k)) {
+      marca[k] = 1;
+      pila[tope++] = k;
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    empujar(x);
+    empujar((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    empujar(y * w);
+    empujar(y * w + w - 1);
+  }
+  while (tope) {
+    const k = pila[--tope];
+    const x = k % w;
+    if (x > 0) empujar(k - 1);
+    if (x < w - 1) empujar(k + 1);
+    if (k >= w) empujar(k - w);
+    if (k < w * (h - 1)) empujar(k + w);
+  }
+  return marca;
+}
+
+// Agranda (dilatar) o achica (erosionar) una máscara con un cuadrado de radio r.
+function morfologia(m: Uint8Array, w: number, h: number, r: number, dilatar: boolean) {
+  const valor = dilatar ? 1 : 0;
+  const tmp = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = 1 - valor;
+      for (let d = -r; d <= r && v !== valor; d++) {
+        const xx = x + d;
+        if (xx >= 0 && xx < w && m[y * w + xx] === valor) v = valor;
+      }
+      tmp[y * w + x] = v;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = 1 - valor;
+      for (let d = -r; d <= r && v !== valor; d++) {
+        const yy = y + d;
+        if (yy >= 0 && yy < h && tmp[yy * w + x] === valor) v = valor;
+      }
+      out[y * w + x] = v;
+    }
+  }
+  return out;
+}
+
+// Recorte del producto sobre fondo liso (blanco o de un color parejo).
+// - El color del fondo se mide en los bordes de la foto (no se supone blanco puro).
+// - Borde suave y SIN halo: en el contorno se calcula cuánto del píxel es fondo y
+//   se le quita ese color (así no queda el filo blanco alrededor).
+// - Sin huecos: se cierran los cortes finos del contorno y lo que queda encerrado
+//   dentro del producto (por ejemplo, el interior de una jarra de vidrio) se
+//   conserva como vidrio semitransparente en lugar de desaparecer.
+// Si la foto no tiene un fondo parejo, devuelve null.
 export function recortarFondo(img: HTMLImageElement): HTMLCanvasElement | null {
   try {
     const escala = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -156,70 +221,84 @@ export function recortarFondo(img: HTMLImageElement): HTMLCanvasElement | null {
     ctx.drawImage(img, 0, 0, w, h);
     const datos = ctx.getImageData(0, 0, w, h);
     const px = datos.data;
-    const claro = (i: number) => {
-      const r = px[i], g = px[i + 1], b = px[i + 2];
-      return r > 222 && g > 222 && b > 222 && Math.max(r, g, b) - Math.min(r, g, b) < 22;
-    };
-    // ¿El borde es mayormente claro?
-    let bordeClaro = 0;
-    let bordeTotal = 0;
-    for (let x = 0; x < w; x += 4) {
-      bordeTotal += 2;
-      if (claro((x) * 4)) bordeClaro++;
-      if (claro(((h - 1) * w + x) * 4)) bordeClaro++;
-    }
-    for (let y = 0; y < h; y += 4) {
-      bordeTotal += 2;
-      if (claro((y * w) * 4)) bordeClaro++;
-      if (claro((y * w + w - 1) * 4)) bordeClaro++;
-    }
-    if (bordeClaro / bordeTotal < 0.7) return null;
+    const N = w * h;
 
-    // Relleno desde los bordes: todo lo claro conectado al borde es fondo.
-    const fondo = new Uint8Array(w * h);
-    const pila: number[] = [];
-    const empujar = (k: number) => {
-      if (!fondo[k] && claro(k * 4)) {
-        fondo[k] = 1;
-        pila.push(k);
-      }
+    // 1. Color del fondo: la mediana de los píxeles del borde.
+    const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+    const muestra = (k: number) => {
+      rs.push(px[k * 4]);
+      gs.push(px[k * 4 + 1]);
+      bs.push(px[k * 4 + 2]);
     };
-    for (let x = 0; x < w; x++) {
-      empujar(x);
-      empujar((h - 1) * w + x);
+    for (let x = 0; x < w; x += 2) {
+      muestra(x);
+      muestra((h - 1) * w + x);
     }
-    for (let y = 0; y < h; y++) {
-      empujar(y * w);
-      empujar(y * w + w - 1);
+    for (let y = 0; y < h; y += 2) {
+      muestra(y * w);
+      muestra(y * w + w - 1);
     }
-    while (pila.length) {
-      const k = pila.pop()!;
-      const x = k % w;
-      if (x > 0) empujar(k - 1);
-      if (x < w - 1) empujar(k + 1);
-      if (k >= w) empujar(k - w);
-      if (k < w * (h - 1)) empujar(k + w);
+    const mediana = (a: number[]) => a.slice().sort((p, q) => p - q)[a.length >> 1];
+    const B = [mediana(rs), mediana(gs), mediana(bs)];
+    const dist = new Float32Array(N);
+    for (let k = 0; k < N; k++) {
+      const dr = px[k * 4] - B[0], dg = px[k * 4 + 1] - B[1], db = px[k * 4 + 2] - B[2];
+      dist[k] = Math.sqrt(dr * dr + dg * dg + db * db);
     }
+    // El fondo tiene que ser parejo: la mayor parte del borde, cerca de ese color.
+    let parejo = 0;
+    for (let i = 0; i < rs.length; i++) {
+      const dr = rs[i] - B[0], dg = gs[i] - B[1], db = bs[i] - B[2];
+      if (dr * dr + dg * dg + db * db < 30 * 30) parejo++;
+    }
+    if (parejo / rs.length < 0.7) return null;
+
+    // Umbrales: por debajo de T1 es fondo seguro; por encima de T2, producto seguro.
+    const T1 = 16;
+    const T2 = 70;
+
+    // 2. Fondo seguro: lo muy parecido al fondo conectado al borde.
+    const fondo0 = rellenarDesdeBorde(w, h, (k) => dist[k] < T1);
+    // 3. Cierre del producto: tapa cortes finos del contorno (vidrio, plástico claro).
+    const producto0 = new Uint8Array(N);
+    for (let k = 0; k < N; k++) producto0[k] = fondo0[k] ? 0 : 1;
+    const r = Math.max(2, Math.round(Math.min(w, h) * 0.006));
+    const dilatado = morfologia(producto0, w, h, r, true);
+    const cerrado = morfologia(dilatado, w, h, r, false);
+    // 4. Fondo final: solo lo que sigue conectado al borde después del cierre.
+    const fondo = rellenarDesdeBorde(w, h, (k) => !cerrado[k]);
+    // Zona de contorno: hasta 2 px del fondo final.
+    const cerca = morfologia(fondo, w, h, 2, true);
+
     let minX = w, minY = h, maxX = 0, maxY = 0, quedan = 0;
-    for (let k = 0; k < w * h; k++) {
-      if (fondo[k]) {
-        px[k * 4 + 3] = 0;
-        continue;
+    for (let k = 0; k < N; k++) {
+      let a: number;
+      const suave = Math.min(1, Math.max(0, (dist[k] - T1) / (T2 - T1)));
+      if (fondo[k]) a = 0;
+      else if (cerca[k]) a = suave; // contorno: borde suave según el color
+      else if (producto0[k]) a = 1; // cuerpo del producto (incluye etiquetas blancas)
+      else if (!dilatado[k]) a = Math.max(suave, 0.28); // hueco encerrado amplio: vidrio semitransparente
+      else a = suave; // rincón angosto que tapó el cierre: transparente, sin película blanca
+      if (a > 0 && a < 1) {
+        // Le quita el color del fondo al píxel del borde (sin halo blanco).
+        const aa = Math.max(a, 0.08);
+        for (let j = 0; j < 3; j++) {
+          px[k * 4 + j] = Math.min(255, Math.max(0, (px[k * 4 + j] - (1 - aa) * B[j]) / aa));
+        }
       }
-      quedan++;
-      const x = k % w;
-      const y = (k / w) | 0;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      // Borde suave: si toca el fondo, un poco transparente.
-      const vecinoFondo =
-        (x > 0 && fondo[k - 1]) || (x < w - 1 && fondo[k + 1]) || (k >= w && fondo[k - w]) || (k < w * (h - 1) && fondo[k + w]);
-      if (vecinoFondo) px[k * 4 + 3] = 150;
+      px[k * 4 + 3] = Math.round(a * 255);
+      if (a > 0.04) {
+        quedan++;
+        const x = k % w;
+        const y = (k / w) | 0;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
     }
-    const parte = quedan / (w * h);
-    if (parte < 0.05 || parte > 0.97) return null;
+    const parte = quedan / N;
+    if (parte < 0.03 || parte > 0.97) return null;
     ctx.putImageData(datos, 0, 0);
     const salida = document.createElement("canvas");
     salida.width = maxX - minX + 1;
