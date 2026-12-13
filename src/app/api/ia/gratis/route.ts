@@ -3,7 +3,8 @@ import { del, put } from "@vercel/blob";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { maximoPorTipo } from "@/lib/media";
-import { buscarModeloGratis, cfConfigurado, generarFotoGratis } from "@/lib/cloudflare-ia";
+import { buscarModeloGratis, generarFotoGratisCadena } from "@/lib/cloudflare-ia";
+import { iasGratis } from "@/lib/claves-ia";
 import {
   promptsFotos,
   limpiarEstilos,
@@ -16,7 +17,8 @@ import {
   type TextoPosId,
 } from "@/lib/estudio";
 
-export const maxDuration = 60;
+// 120 s: si Cloudflare no tiene cupo, se prueba con Pollinations.
+export const maxDuration = 120;
 
 const SELECCION = { id: true, tipo: true, estado: true, error: true, createdAt: true, mediaId: true };
 
@@ -163,9 +165,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(trabajo, { status: 201 });
   }
 
-  if (!(await cfConfigurado())) {
+  if (!(await iasGratis()).fotos) {
     return NextResponse.json(
-      { error: "Falta conectar la IA gratis (Cloudflare) en Vercel." },
+      { error: "Falta conectar una IA gratis para fotos (Cloudflare o Pollinations) en Edición · paso 1 · Conectar IAs." },
       { status: 400 }
     );
   }
@@ -252,9 +254,12 @@ export async function POST(req: NextRequest) {
 
   const modelo = buscarModeloGratis(body.modeloId);
   const trabajos = [];
+  // IA de respaldo que se usó (si Cloudflare no tenía cupo), para informar.
+  const respaldos = new Set<string>();
   for (const p of prompts) {
     try {
-      const { datos, contentType } = await generarFotoGratis(modelo, p.prompt, referencias, formato);
+      const { datos, contentType, proveedor } = await generarFotoGratisCadena(modelo, p.prompt, referencias, formato);
+      if (proveedor !== "Cloudflare") respaldos.add(proveedor);
       const extension = contentType === "image/png" ? "png" : "jpg";
       const blob = await put(`productos/${productoId}/fotos/ia-gratis.${extension}`, datos, {
         access: "public",
@@ -279,7 +284,7 @@ export async function POST(req: NextRequest) {
           data: {
             productoId,
             tipo: "FOTO",
-            modelo: modelo.modelo,
+            modelo: proveedor === "Cloudflare" ? modelo.modelo : `${proveedor.toLowerCase()}/flux.2-klein-4b`,
             // En las variaciones guardamos el pedido original para poder seguir variando.
             prompt: base ? base.prompt : p.prompt,
             statusUrl: "",
@@ -296,6 +301,16 @@ export async function POST(req: NextRequest) {
       if (trabajos.length === 0) return NextResponse.json({ error: mensaje }, { status: 400 });
       return NextResponse.json({ trabajos, aviso: mensaje }, { status: 201 });
     }
+  }
+  if (respaldos.size) {
+    return NextResponse.json(
+      {
+        trabajos,
+        // Informativo (no es un error): "aviso" corta el armado en el navegador.
+        respaldo: `Cloudflare no tenía cupo gratis, así que ${trabajos.length === 1 ? "la foto la hizo" : "las fotos las hizo"} ${Array.from(respaldos).join(" y ")}.`,
+      },
+      { status: 201 }
+    );
   }
   return NextResponse.json({ trabajos }, { status: 201 });
 }
