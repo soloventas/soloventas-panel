@@ -63,12 +63,6 @@ export default async function DashboardLayout({
           >
             Redes sociales
           </Link>
-          <Link
-            href="/dashboard/contenido"
-            className="px-3 py-2 rounded-md hover:bg-white/10"
-          >
-            Contenido para aprobar
-          </Link>
         </nav>
         <div className="p-3 border-t border-white/10">
           <p className="px-3 text-xs text-white/50 mb-1">{session.email}</p>
