@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { credencialesCF } from "@/lib/claves-ia";
+import { iasGratis } from "@/lib/claves-ia";
 import { rangoTalles } from "@/lib/estudio";
+import { escribirGratis } from "@/lib/texto-gratis";
 
 export const maxDuration = 60;
 
-// Textos de la "Foto detallada" escritos por la IA gratis de Cloudflare: mira la
-// foto del producto (lee el envase) y arma título, frase, beneficios, cuadro de
-// venta y frase final. Después el panel los dibuja sin faltas sobre la ficha.
-const MODELO = "@cf/meta/llama-4-scout-17b-16e-instruct";
+// Textos de la "Foto detallada" escritos por la IA gratis (Cloudflare, Groq o
+// Gemini, la primera que tenga cupo): mira la foto del producto (lee el envase)
+// y arma título, frase, beneficios, cuadro de venta y frase final. Después el
+// panel los dibuja sobre la ficha.
 const PALETAS = ["violeta", "azul", "negro", "rojo", "verde"];
 
 function corto(v: unknown, max: number) {
@@ -38,10 +39,9 @@ export async function POST(req: NextRequest) {
   };
   if (!productoId) return NextResponse.json({ error: "Falta el producto." }, { status: 400 });
 
-  const cred = await credencialesCF();
-  if (!cred) {
+  if (!(await iasGratis()).textos) {
     return NextResponse.json(
-      { error: "Para que la IA gratis escriba los textos, conectala en el paso 1 · Conectar IAs." },
+      { error: "Para que la IA gratis escriba los textos, conectá Cloudflare, Groq o Gemini en el paso 1 · Conectar IAs." },
       { status: 400 }
     );
   }
@@ -95,33 +95,15 @@ export async function POST(req: NextRequest) {
     .filter(Boolean)
     .join("\n");
 
-  const contenido: unknown = imagen
-    ? [
-        { type: "text", text: pedido },
-        { type: "image_url", image_url: { url: imagen } },
-      ]
-    : pedido;
-
+  // Cadena de IA gratis: Cloudflare → Groq → Gemini (la primera que tenga cupo).
   let respuesta = "";
   try {
-    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cred.cuenta.trim()}/ai/run/${MODELO}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${cred.token.trim()}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: [{ role: "user", content: contenido }], max_tokens: 900, temperature: 0.4 }),
-      cache: "no-store",
-    });
-    const data = await r.json().catch(() => null);
-    if (!r.ok) {
-      const msg: string = data?.errors?.[0]?.message || "";
-      if (r.status === 429 || /neuron|limit|quota/i.test(msg)) {
-        return NextResponse.json({ error: "Se terminó el cupo gratis de hoy. Mañana se renueva." }, { status: 429 });
-      }
-      return NextResponse.json({ error: msg ? `La IA gratis respondió: ${msg}` : "La IA gratis no pudo escribir los textos." }, { status: 502 });
-    }
-    const res = data?.result?.response;
-    respuesta = typeof res === "string" ? res : JSON.stringify(res ?? "");
-  } catch {
-    return NextResponse.json({ error: "No se pudo hablar con la IA gratis. Probá de nuevo." }, { status: 502 });
+    respuesta = (await escribirGratis(pedido, imagen)).respuesta;
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "No se pudo hablar con la IA gratis. Probá de nuevo." },
+      { status: 502 }
+    );
   }
 
   const j = sacarJSON(respuesta);
