@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Media } from "./media-manager";
 import { PALETAS } from "@/lib/ficha-foto";
 import { ESCENAS, elegirEscena } from "@/lib/escenas";
+import { textoDeFalta, type Falta } from "@/lib/ortografia";
 import {
   MEDIDAS,
   ORIGENES,
@@ -18,7 +19,14 @@ import {
 const campo =
   "w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-navy";
 
-type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }> & { problemas: string[]; avisos: string[] };
+type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }> & {
+  problemas: string[];
+  avisos: string[];
+  sugerencias: Falta[];
+};
+
+// Clave de una sugerencia para poder ignorarla (el mismo texto en el mismo campo).
+const claveFalta = (f: Falta) => `${f.campo}|${f.error.toLowerCase()}`;
 
 // "Publicidad detallada": aviso de venta (feed + historia) armado con los datos
 // cargados del producto y la foto real. Sin IA: no se inventa precio ni
@@ -46,6 +54,11 @@ export default function PublicidadDetallada({
   const [guardadas, setGuardadas] = useState(false);
   const [error, setError] = useState("");
   const [otroOrigen, setOtroOrigen] = useState(false);
+  // Sugerencias de ortografía que el usuario decidió ignorar (no vuelven a aparecer).
+  const [ignoradas, setIgnoradas] = useState<Falta[]>([]);
+  const sugerencias = (resultado?.sugerencias || []).filter(
+    (f) => !ignoradas.some((i) => claveFalta(i) === claveFalta(f))
+  );
 
   const principal = fotos.find((f) => f.id === fotoId) || fotos[0];
   // Cualquier cambio deja vieja la vista previa: hay que volver a armarla
@@ -91,14 +104,15 @@ export default function PublicidadDetallada({
           const id = fotosColor[c];
           return id ? fotos.find((f) => f.id === id)?.url || null : null;
         }),
-        // El nombre y la marca del producto no son faltas de ortografía.
-        { ignorar: [producto.nombre, producto.marca || ""] }
+        // El nombre y la marca del producto, y lo que ya ignoraste, no se marcan.
+        { ignorar: [producto.nombre, producto.marca || "", ...ignoradas.map((f) => f.error)] }
       );
       setResultado({
         feed: { blob: piezas.feed, url: URL.createObjectURL(piezas.feed) },
         historia: { blob: piezas.historia, url: URL.createObjectURL(piezas.historia) },
         problemas: piezas.problemas,
         avisos: piezas.avisos,
+        sugerencias: piezas.sugerencias,
       });
       setGuardadas(false);
     } catch (e) {
@@ -447,8 +461,38 @@ export default function PublicidadDetallada({
                   </div>
                 ) : (
                   <p className="text-xs text-green-700">
-                    ✓ Revisado: sin faltas de ortografía, los textos entran completos y cada color coincide con su foto.
+                    ✓ Revisado: los textos entran completos y cada color coincide con su foto.
                   </p>
+                )}
+                {sugerencias.length > 0 && (
+                  <div className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold">
+                        Sugerencias de ortografía (podés corregirlas arriba y volver a armar, o ignorarlas y guardar así):
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setIgnoradas((l) => [...l, ...sugerencias])}
+                        className="underline"
+                      >
+                        Ignorar todas
+                      </button>
+                    </div>
+                    <ul className="flex flex-col gap-1">
+                      {sugerencias.map((f) => (
+                        <li key={claveFalta(f)} className="flex items-start justify-between gap-3">
+                          <span>{textoDeFalta(f)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setIgnoradas((l) => [...l, f])}
+                            className="shrink-0 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px]"
+                          >
+                            Ignorar
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {resultado.avisos.length > 0 && (
                   <ul className="list-disc rounded-md bg-amber-50 py-2 pl-7 pr-3 text-xs text-amber-800">
