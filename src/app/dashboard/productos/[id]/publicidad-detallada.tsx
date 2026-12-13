@@ -5,6 +5,7 @@ import type { Media } from "./media-manager";
 import { PALETAS } from "@/lib/ficha-foto";
 import { ESCENAS, elegirEscena } from "@/lib/escenas";
 import { textoDeFalta, type Falta } from "@/lib/ortografia";
+import { COSTO_ESCALADO, COSTO_RECORTE, LADO_ESCALADO, costoFotoPro, dolares, prepararFotoPro } from "@/lib/foto-pro";
 import {
   MEDIDAS,
   ORIGENES,
@@ -23,6 +24,8 @@ type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }> & {
   problemas: string[];
   avisos: string[];
   sugerencias: Falta[];
+  cobrado: number; // US$ que costó la edición con IA en este armado (0 = ya estaba hecha)
+  conIA: boolean;
 };
 
 // Clave de una sugerencia para poder ignorarla (el mismo texto en el mismo campo).
@@ -61,6 +64,22 @@ export default function PublicidadDetallada({
   );
 
   const principal = fotos.find((f) => f.id === fotoId) || fotos[0];
+  // Lado mayor de la foto principal, para mostrar el costo de la IA antes de armar.
+  const [lado, setLado] = useState(0);
+  const urlPrincipal = principal?.url || "";
+  useEffect(() => {
+    if (!urlPrincipal) return;
+    let vivo = true;
+    setLado(0);
+    const img = new Image();
+    img.onload = () => {
+      if (vivo) setLado(Math.max(img.naturalWidth, img.naturalHeight));
+    };
+    img.src = urlPrincipal;
+    return () => {
+      vivo = false;
+    };
+  }, [urlPrincipal]);
   // Cualquier cambio deja vieja la vista previa: hay que volver a armarla
   // (así nunca se guarda algo distinto de lo que se ve en los controles).
   const poner = (c: Partial<DatosPublicidad>) => {
@@ -97,6 +116,8 @@ export default function PublicidadDetallada({
     setError("");
     setArmando(true);
     try {
+      // Edición profesional con IA de la foto principal (recorte + escalado).
+      const pro = await prepararFotoPro(productoId, principal.id, principal.url);
       const piezas = await armarPublicidad(
         datos,
         principal.url,
@@ -105,14 +126,21 @@ export default function PublicidadDetallada({
           return id ? fotos.find((f) => f.id === id)?.url || null : null;
         }),
         // El nombre y la marca del producto, y lo que ya ignoraste, no se marcan.
-        { ignorar: [producto.nombre, producto.marca || "", ...ignoradas.map((f) => f.error)] }
+        {
+          ignorar: [producto.nombre, producto.marca || "", ...ignoradas.map((f) => f.error)],
+          recorteIA: pro.lienzo,
+        }
       );
       setResultado({
         feed: { blob: piezas.feed, url: URL.createObjectURL(piezas.feed) },
         historia: { blob: piezas.historia, url: URL.createObjectURL(piezas.historia) },
-        problemas: piezas.problemas,
+        // Calidad siempre al 100%: sin la edición con IA no se guarda (se ve la
+        // vista previa con el recorte gratis, pero hay que resolver la IA).
+        problemas: pro.aviso ? [pro.aviso, ...piezas.problemas] : piezas.problemas,
         avisos: piezas.avisos,
         sugerencias: piezas.sugerencias,
+        cobrado: pro.cobrado,
+        conIA: Boolean(pro.lienzo),
       });
       setGuardadas(false);
     } catch (e) {
@@ -407,6 +435,20 @@ export default function PublicidadDetallada({
               </ul>
             )}
 
+            <div className="rounded-md border border-navy/20 bg-navy/5 px-3 py-2 text-xs text-gray-700">
+              <p className="font-semibold text-navy">✨ Edición profesional con IA (fal.ai) · siempre activa</p>
+              <p className="mt-0.5">
+                Recorte de estudio con Bria RMBG 2.0 ({dolares(COSTO_RECORTE)}) y, si la foto mide menos de{" "}
+                {LADO_ESCALADO} px, escalado con Recraft Crisp ({dolares(COSTO_ESCALADO)}). La IA no cambia el
+                producto: solo lo separa del fondo y le da nitidez.
+              </p>
+              <p className="mt-0.5 font-semibold">
+                {lado
+                  ? `Costo de este aviso: ${dolares(costoFotoPro(lado))} la primera vez con esta foto (mide ${lado} px); los siguientes con la misma foto, gratis.`
+                  : `Costo de este aviso: hasta ${dolares(COSTO_RECORTE + COSTO_ESCALADO)} la primera vez con esta foto; los siguientes, gratis.`}
+              </p>
+            </div>
+
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -462,6 +504,15 @@ export default function PublicidadDetallada({
                 ) : (
                   <p className="text-xs text-green-700">
                     ✓ Revisado: los textos entran completos y cada color coincide con su foto.
+                  </p>
+                )}
+                {resultado.conIA && (
+                  <p className="text-xs text-gray-600">
+                    ✨ Foto editada con IA ·{" "}
+                    {resultado.cobrado > 0
+                      ? `se cobraron ${dolares(resultado.cobrado)} en fal.ai (queda guardada: la próxima vez es gratis)`
+                      : "ya estaba hecha: sin costo"}
+                    .
                   </p>
                 )}
                 {sugerencias.length > 0 && (
