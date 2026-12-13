@@ -25,10 +25,94 @@ export function dolares(n: number) {
 }
 
 export type FotoPro = {
-  recorte: string; // PNG con transparencia (Bria)
+  recorte: string; // PNG con transparencia (Bria, o la que subió el usuario ya sin fondo)
   nitida: string | null; // foto escalada (Recraft), si hizo falta
+  sinFondo?: boolean; // true = el usuario subió la foto ya sin fondo (gratis, sin IA)
   cobrado: number; // US$ que se cobraron ahora (0 si ya estaba guardada)
 };
+
+// Foto que ya viene sin fondo (por ejemplo, "Quitar fondo" de Paint): se usa
+// tal cual, a resolución completa, con el contorno limpio:
+// - el color del fondo viejo se mide en los píxeles casi transparentes del
+//   borde y se le quita a los semitransparentes (sin halo blanco);
+// - el borde se ajusta apenas (los píxeles casi invisibles se van);
+// - se recorta al tamaño justo del producto.
+async function limpiarSinFondo(url: string): Promise<HTMLCanvasElement> {
+  const img = await cargarImagen(url);
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0);
+  const datos = ctx.getImageData(0, 0, w, h);
+  const px = datos.data;
+  const N = w * h;
+
+  // Color del fondo viejo: mediana de los píxeles muy transparentes con color.
+  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+  for (let k = 0; k < N; k += 3) {
+    const a = px[k * 4 + 3];
+    if (a > 10 && a < 110) {
+      rs.push(px[k * 4]);
+      gs.push(px[k * 4 + 1]);
+      bs.push(px[k * 4 + 2]);
+    }
+  }
+  const med = (a: number[]) => a.slice().sort((p, q) => p - q)[a.length >> 1];
+  const B = rs.length > 30 ? [med(rs), med(gs), med(bs)] : null;
+
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let k = 0; k < N; k++) {
+    let a = px[k * 4 + 3] / 255;
+    if (a > 0 && a < 1) {
+      if (B) {
+        const aa = Math.max(a, 0.08);
+        for (let j = 0; j < 3; j++) {
+          px[k * 4 + j] = Math.min(255, Math.max(0, (px[k * 4 + j] - (1 - aa) * B[j]) / aa));
+        }
+      }
+      a = Math.min(1, Math.max(0, (a - 0.1) / 0.9));
+      px[k * 4 + 3] = Math.round(a * 255);
+    }
+    if (px[k * 4 + 3] > 8) {
+      const x = k % w;
+      const y = (k / w) | 0;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) throw new Error("La foto sin fondo está vacía.");
+  ctx.putImageData(datos, 0, 0);
+  const salida = document.createElement("canvas");
+  salida.width = maxX - minX + 1;
+  salida.height = maxY - minY + 1;
+  salida.getContext("2d")!.drawImage(c, minX, minY, salida.width, salida.height, 0, 0, salida.width, salida.height);
+  return salida;
+}
+
+// Cuánto costaría el próximo aviso con esta foto (sin cobrar nada): 0 si la
+// foto ya vino sin fondo o si la edición con IA ya estaba hecha.
+export async function consultarCostoFotoPro(
+  productoId: string,
+  mediaId: string,
+  lado: number
+): Promise<{ costo: number; sinFondo: boolean } | null> {
+  try {
+    const r = await fetch("/api/ia/foto-pro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productoId, mediaId, lado, consulta: true }),
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch {
+    return null;
+  }
+}
 
 // Pide al panel la edición con IA de una foto del producto (o la guardada).
 export async function pedirFotoPro(productoId: string, mediaId: string, lado: number): Promise<FotoPro> {
@@ -49,18 +133,20 @@ export async function prepararFotoPro(
   productoId: string,
   mediaId: string,
   url: string
-): Promise<{ lienzo: HTMLCanvasElement | null; cobrado: number; aviso: string | null }> {
+): Promise<{ lienzo: HTMLCanvasElement | null; cobrado: number; aviso: string | null; sinFondo: boolean }> {
   try {
     const img = await cargarImagen(url);
     const lado = Math.max(img.naturalWidth, img.naturalHeight);
     const f = await pedirFotoPro(productoId, mediaId, lado);
-    return { lienzo: await componerFotoPro(f, img), cobrado: f.cobrado, aviso: null };
+    if (f.sinFondo) return { lienzo: await limpiarSinFondo(f.recorte), cobrado: 0, aviso: null, sinFondo: true };
+    return { lienzo: await componerFotoPro(f, img), cobrado: f.cobrado, aviso: null, sinFondo: false };
   } catch (e) {
     const motivo = e instanceof Error ? e.message : "error desconocido";
     return {
+      sinFondo: false,
       lienzo: null,
       cobrado: 0,
-      aviso: `No se pudo hacer la edición profesional con IA: ${motivo} La vista previa usa el recorte gratis, de menor calidad, y por eso no se guarda. Resolvelo y volvé a armarla.`,
+      aviso: `No se pudo hacer la edición profesional con IA: ${motivo} La vista previa usa el recorte automático, de menor calidad, y por eso no se guarda. Opción gratis: agrandá la foto con Upscayl, sacale el fondo con "Quitar fondo" de Paint, guardala como PNG y subila al producto; el panel la usa tal cual, sin costo.`,
     };
   }
 }
