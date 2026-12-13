@@ -5,7 +5,15 @@ import type { Media } from "./media-manager";
 import { PALETAS } from "@/lib/ficha-foto";
 import { ESCENAS, elegirEscena } from "@/lib/escenas";
 import { textoDeFalta, type Falta } from "@/lib/ortografia";
-import { COSTO_ESCALADO, COSTO_RECORTE, LADO_ESCALADO, costoFotoPro, dolares, prepararFotoPro } from "@/lib/foto-pro";
+import {
+  COSTO_ESCALADO,
+  COSTO_RECORTE,
+  LADO_ESCALADO,
+  consultarCostoFotoPro,
+  costoFotoPro,
+  dolares,
+  prepararFotoPro,
+} from "@/lib/foto-pro";
 import {
   MEDIDAS,
   ORIGENES,
@@ -26,6 +34,7 @@ type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }> & {
   sugerencias: Falta[];
   cobrado: number; // US$ que costó la edición con IA en este armado (0 = ya estaba hecha)
   conIA: boolean;
+  sinFondo: boolean; // se usó la foto que subiste ya sin fondo
 };
 
 // Clave de una sugerencia para poder ignorarla (el mismo texto en el mismo campo).
@@ -66,20 +75,28 @@ export default function PublicidadDetallada({
   const principal = fotos.find((f) => f.id === fotoId) || fotos[0];
   // Lado mayor de la foto principal, para mostrar el costo de la IA antes de armar.
   const [lado, setLado] = useState(0);
+  // Costo real del próximo armado (0 si la foto ya vino sin fondo o ya se editó).
+  const [costo, setCosto] = useState<{ costo: number; sinFondo: boolean } | null>(null);
   const urlPrincipal = principal?.url || "";
+  const idPrincipal = principal?.id || "";
   useEffect(() => {
     if (!urlPrincipal) return;
     let vivo = true;
     setLado(0);
+    setCosto(null);
     const img = new Image();
-    img.onload = () => {
-      if (vivo) setLado(Math.max(img.naturalWidth, img.naturalHeight));
+    img.onload = async () => {
+      if (!vivo) return;
+      const l = Math.max(img.naturalWidth, img.naturalHeight);
+      setLado(l);
+      const c = await consultarCostoFotoPro(productoId, idPrincipal, l);
+      if (vivo) setCosto(c);
     };
     img.src = urlPrincipal;
     return () => {
       vivo = false;
     };
-  }, [urlPrincipal]);
+  }, [urlPrincipal, idPrincipal, productoId, resultado]);
   // Cualquier cambio deja vieja la vista previa: hay que volver a armarla
   // (así nunca se guarda algo distinto de lo que se ve en los controles).
   const poner = (c: Partial<DatosPublicidad>) => {
@@ -141,6 +158,7 @@ export default function PublicidadDetallada({
         sugerencias: piezas.sugerencias,
         cobrado: pro.cobrado,
         conIA: Boolean(pro.lienzo),
+        sinFondo: pro.sinFondo,
       });
       setGuardadas(false);
     } catch (e) {
@@ -443,9 +461,19 @@ export default function PublicidadDetallada({
                 producto: solo lo separa del fondo y le da nitidez.
               </p>
               <p className="mt-0.5 font-semibold">
-                {lado
-                  ? `Costo de este aviso: ${dolares(costoFotoPro(lado))} la primera vez con esta foto (mide ${lado} px); los siguientes con la misma foto, gratis.`
+                {costo?.sinFondo
+                  ? "Costo de este aviso: gratis · esta foto ya vino sin fondo, se usa tal cual (sin IA paga)."
+                  : costo
+                  ? costo.costo > 0
+                    ? `Costo de este aviso: ${dolares(costo.costo)} (solo esta vez con esta foto; después queda guardada y es gratis).`
+                    : "Costo de este aviso: gratis · la edición con IA de esta foto ya está hecha."
+                  : lado
+                  ? `Costo de este aviso: hasta ${dolares(costoFotoPro(lado))} la primera vez con esta foto (mide ${lado} px); los siguientes, gratis.`
                   : `Costo de este aviso: hasta ${dolares(COSTO_RECORTE + COSTO_ESCALADO)} la primera vez con esta foto; los siguientes, gratis.`}
+              </p>
+              <p className="mt-0.5 text-[11px] text-gray-500">
+                Sin saldo en fal.ai: agrandá la foto con Upscayl, sacale el fondo con “Quitar fondo” de Paint, guardala
+                como PNG y subila arriba. El panel la usa tal cual, gratis.
               </p>
             </div>
 
@@ -508,11 +536,11 @@ export default function PublicidadDetallada({
                 )}
                 {resultado.conIA && (
                   <p className="text-xs text-gray-600">
-                    ✨ Foto editada con IA ·{" "}
-                    {resultado.cobrado > 0
-                      ? `se cobraron ${dolares(resultado.cobrado)} en fal.ai (queda guardada: la próxima vez es gratis)`
-                      : "ya estaba hecha: sin costo"}
-                    .
+                    {resultado.sinFondo
+                      ? "✨ Se usó tu foto sin fondo, tal cual: sin costo."
+                      : resultado.cobrado > 0
+                      ? `✨ Foto editada con IA · se cobraron ${dolares(resultado.cobrado)} en fal.ai (queda guardada: la próxima vez es gratis).`
+                      : "✨ Foto editada con IA · ya estaba hecha: sin costo."}
                   </p>
                 )}
                 {sugerencias.length > 0 && (
