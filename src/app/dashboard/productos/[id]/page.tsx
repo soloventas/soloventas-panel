@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import EditarProductoForm from "./editar-form";
 import Link from "next/link";
 import MediosProducto from "./medios-producto";
+import { iaConfigurada } from "@/lib/ia";
 
 export default async function EditarProductoPage({
   params,
@@ -21,11 +22,23 @@ export default async function EditarProductoPage({
 
   if (!producto) notFound();
 
-  const media = await prisma.mediaProducto.findMany({
-    where: { productoId: producto.id },
-    orderBy: [{ orden: "asc" }, { createdAt: "asc" }],
-    select: { id: true, tipo: true, url: true, nombre: true, origen: true, aprobado: true },
-  });
+  const [media, cuentas] = await Promise.all([
+    prisma.mediaProducto.findMany({
+      where: { productoId: producto.id },
+      orderBy: [{ orden: "asc" }, { createdAt: "asc" }],
+      select: { id: true, tipo: true, url: true, nombre: true, origen: true, aprobado: true },
+    }),
+    // Redes conectadas, para publicar desde acá mismo.
+    prisma.integracionRed.findMany({
+      where: { clave: { in: ["instagram", "facebook", "tiktok"] } },
+      select: { clave: true, nombre: true },
+    }),
+  ]);
+  const redes = {
+    instagram: cuentas.find((c) => c.clave === "instagram")?.nombre ?? null,
+    facebook: cuentas.find((c) => c.clave === "facebook")?.nombre ?? null,
+    tiktok: cuentas.find((c) => c.clave === "tiktok")?.nombre ?? null,
+  };
 
   return (
     <div className="max-w-2xl">
@@ -82,6 +95,8 @@ export default async function EditarProductoPage({
         <MediosProducto
           productoId={producto.id}
           inicial={media}
+          redes={redes}
+          iaActiva={iaConfigurada()}
           datosPublicidad={{
             nombre: producto.nombre,
             marca: producto.marca,

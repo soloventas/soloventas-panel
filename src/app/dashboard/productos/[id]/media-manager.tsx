@@ -8,6 +8,7 @@ import {
   TIPOS_FOTO,
   TIPOS_VIDEO,
   tipoDeArchivo,
+  mimeDeArchivo,
   maximoPorTipo,
   bytesMaximosPorTipo,
   type TipoMedia,
@@ -114,7 +115,7 @@ export default function MediaManager({
 
     for (const archivo of archivos) {
       const clave = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const tipo = tipoDeArchivo(archivo.type);
+      const tipo = tipoDeArchivo(mimeDeArchivo(archivo));
       const base: Subida = { clave, nombre: archivo.name, tipo, porcentaje: 0, estado: "esperando" };
 
       if (!tipo) {
@@ -167,7 +168,7 @@ export default function MediaManager({
             access: "public",
             handleUploadUrl: "/api/media/upload",
             clientPayload: JSON.stringify({ productoId, tipo }),
-            contentType: archivo.type,
+            contentType: mimeDeArchivo(archivo),
             multipart: archivo.size > 8 * 1024 * 1024,
             onUploadProgress: ({ percentage }) =>
               actualizarSubida(clave, { porcentaje: Math.round(percentage) }),
@@ -268,7 +269,7 @@ export default function MediaManager({
         <p className="text-sm text-gray-700">
           {lleno
             ? "Llegaste al máximo de fotos y videos para este producto."
-            : "Arrastrá fotos y videos acá, o"}
+            : "Arrastrá fotos y videos acá (también un Reel que ya tengas hecho), o"}
         </p>
         {!lleno && (
           <button
@@ -277,7 +278,7 @@ export default function MediaManager({
             onClick={() => inputRef.current?.click()}
             className="mt-2 rounded-md bg-navy text-white text-sm font-semibold px-4 py-2 hover:opacity-90 disabled:opacity-60"
           >
-            {ocupado ? "Subiendo..." : "Elegir archivos"}
+            {ocupado ? "Subiendo..." : "Elegir fotos o videos"}
           </button>
         )}
         <p className="text-xs text-gray-400 mt-2">
@@ -293,7 +294,7 @@ export default function MediaManager({
           ref={inputRef}
           type="file"
           multiple
-          accept={[...TIPOS_FOTO, ...TIPOS_VIDEO].join(",")}
+          accept={[...TIPOS_FOTO, ...TIPOS_VIDEO, ".mp4", ".mov", ".m4v", ".webm", ".jpg", ".jpeg", ".png", ".webp"].join(",")}
           className="hidden"
           onChange={(e) => {
             if (e.target.files) procesarArchivos(e.target.files);

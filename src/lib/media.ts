@@ -18,6 +18,24 @@ export function tipoDeArchivo(contentType: string): TipoMedia | null {
   return null;
 }
 
+// Tipo del archivo; si el navegador no lo informa (pasa con algunos videos
+// exportados de otras apps), lo deducimos de la extensión.
+export function mimeDeArchivo(archivo: { type: string; name: string }) {
+  if (archivo.type) return archivo.type;
+  const ext = archivo.name.toLowerCase().split(".").pop() || "";
+  const porExtension: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    mov: "video/quicktime",
+    webm: "video/webm",
+  };
+  return porExtension[ext] || "";
+}
+
 export function maximoPorTipo(tipo: TipoMedia) {
   return tipo === "FOTO" ? MAX_FOTOS : MAX_VIDEOS;
 }
