@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Media } from "./media-manager";
 import { PALETAS } from "@/lib/ficha-foto";
+import { ESCENAS, elegirEscena } from "@/lib/escenas";
 import {
   MEDIDAS,
   ORIGENES,
@@ -17,7 +18,7 @@ import {
 const campo =
   "w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-navy";
 
-type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }> & { problemas: string[] };
+type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }> & { problemas: string[]; avisos: string[] };
 
 // "Publicidad detallada": aviso de venta (feed + historia) armado con los datos
 // cargados del producto y la foto real. Sin IA: no se inventa precio ni
@@ -89,12 +90,15 @@ export default function PublicidadDetallada({
         datos.colores.map((c) => {
           const id = fotosColor[c];
           return id ? fotos.find((f) => f.id === id)?.url || null : null;
-        })
+        }),
+        // El nombre y la marca del producto no son faltas de ortografía.
+        { ignorar: [producto.nombre, producto.marca || ""] }
       );
       setResultado({
         feed: { blob: piezas.feed, url: URL.createObjectURL(piezas.feed) },
         historia: { blob: piezas.historia, url: URL.createObjectURL(piezas.historia) },
         problemas: piezas.problemas,
+        avisos: piezas.avisos,
       });
       setGuardadas(false);
     } catch (e) {
@@ -148,7 +152,8 @@ export default function PublicidadDetallada({
 
             <div>
               <p className="text-xs font-medium text-gray-700 mb-1.5">
-                Foto principal (la protagonista: va grande y centrada · mejor si es sobre fondo blanco)
+                Foto principal (la protagonista: va grande y centrada · mejor sobre fondo blanco o liso y de al
+                menos 1000 px de lado)
               </p>
               <div className="flex flex-wrap gap-2">
                 {fotos.map((f) => (
@@ -331,6 +336,36 @@ export default function PublicidadDetallada({
             </div>
 
             <div>
+              <p className="text-xs font-medium text-gray-700 mb-1.5">Escena de fondo (luz, mesada y sombra)</p>
+              <div className="flex flex-wrap gap-2">
+                {ESCENAS.map((e) => {
+                  const sugerida = e.id === elegirEscena(`${producto.nombre} ${producto.descripcion || ""}`);
+                  return (
+                    <button
+                      key={e.id}
+                      type="button"
+                      title={e.descripcion}
+                      onClick={() => poner({ escena: e.id, paleta: e.paleta })}
+                      className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${
+                        datos.escena === e.id ? "border-navy bg-navy/5 font-semibold" : "border-gray-300 bg-white"
+                      }`}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full border border-black/10"
+                        style={{ background: e.mesa ? `linear-gradient(${e.pared[0]}, ${e.mesa[1]})` : "#f6f1ee" }}
+                      />
+                      {e.nombre}
+                      {sugerida && <span className="text-[10px] text-gray-500">· sugerida</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-gray-500 mt-1">
+                Al cambiar la escena se proponen los colores del aviso que mejor combinan (los podés cambiar abajo).
+              </p>
+            </div>
+
+            <div>
               <p className="text-xs font-medium text-gray-700 mb-1.5">Colores del aviso</p>
               <div className="flex flex-wrap gap-2">
                 {PALETAS.map((p) => (
@@ -411,7 +446,16 @@ export default function PublicidadDetallada({
                     </ul>
                   </div>
                 ) : (
-                  <p className="text-xs text-green-700">✓ Revisado: los textos entran completos y cada color coincide con su foto.</p>
+                  <p className="text-xs text-green-700">
+                    ✓ Revisado: sin faltas de ortografía, los textos entran completos y cada color coincide con su foto.
+                  </p>
+                )}
+                {resultado.avisos.length > 0 && (
+                  <ul className="list-disc rounded-md bg-amber-50 py-2 pl-7 pr-3 text-xs text-amber-800">
+                    {resultado.avisos.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
                 )}
                 <div className="flex flex-wrap items-center gap-3">
                   <button
