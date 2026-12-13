@@ -232,6 +232,25 @@ model Prospecto {
   createdAt DateTime  @default(now())
 }
 
+// "Listados": una foto por día (hora de Argentina) de las estadísticas de las
+// redes. Lo que se acumula (seguidores, vistas totales) se compara con el día
+// anterior para saber cuánto cambió.
+model ReporteDiario {
+  id                String   @id @default(cuid())
+  fecha             String   @unique // AAAA-MM-DD en Argentina
+  seguidoresIG      Int?
+  seguidoresFB      Int?
+  nuevosIG          Int? // empezaron a seguir ese día (dato de Instagram)
+  perdidosIG        Int? // dejaron de seguir ese día (dato de Instagram)
+  alcanceIG         Int? // cuentas distintas que vieron algo tuyo ese día
+  visitasPerfilIG   Int?
+  vistasProductos   Int? // vistas acumuladas de las publicaciones hechas desde el panel
+  porProducto       Json? // { productoId: vistas acumuladas }
+  errores           String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
 enum FormatoPublicacion {
   FOTO
   CARRUSEL
