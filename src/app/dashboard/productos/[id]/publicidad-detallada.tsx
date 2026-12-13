@@ -1,0 +1,364 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { Media } from "./media-manager";
+import { PALETAS } from "@/lib/ficha-foto";
+import {
+  MEDIDAS,
+  ORIGENES,
+  armarPublicidad,
+  publicidadDesdeProducto,
+  type DatosPublicidad,
+  type FormatoPublicidad,
+  type ProductoParaPublicidad,
+} from "@/lib/publicidad-detallada";
+
+const campo =
+  "w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-navy";
+
+type Resultado = Record<FormatoPublicidad, { blob: Blob; url: string }>;
+
+// "Publicidad detallada": aviso de venta (feed + historia) armado con los datos
+// cargados del producto. Sin IA: no se inventa precio ni características.
+export default function PublicidadDetallada({
+  productoId,
+  producto,
+  fotos,
+  onGuardadas,
+}: {
+  productoId: string;
+  producto: ProductoParaPublicidad;
+  fotos: Media[];
+  onGuardadas?: () => void | Promise<void>;
+}) {
+  const inicial = useMemo(() => publicidadDesdeProducto(producto), [producto]);
+  const [datos, setDatos] = useState<DatosPublicidad>(inicial);
+  const [fotoId, setFotoId] = useState<string>("");
+  // Foto opcional para cada color (mismo orden que datos.colores).
+  const [fotosColor, setFotosColor] = useState<Record<string, string>>({});
+  const [resultado, setResultado] = useState<Resultado | null>(null);
+  const [armando, setArmando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [guardadas, setGuardadas] = useState(false);
+  const [error, setError] = useState("");
+  const [otroOrigen, setOtroOrigen] = useState(false);
+
+  const principal = fotos.find((f) => f.id === fotoId) || fotos[0];
+  const poner = (c: Partial<DatosPublicidad>) => {
+    setDatos((d) => ({ ...d, ...c }));
+    setGuardadas(false);
+  };
+
+  // Libera las vistas previas viejas.
+  useEffect(
+    () => () => {
+      if (resultado) {
+        URL.revokeObjectURL(resultado.feed.url);
+        URL.revokeObjectURL(resultado.historia.url);
+      }
+    },
+    [resultado]
+  );
+
+  const faltantes: string[] = [];
+  if (!datos.beneficios.some((b) => b.titulo.trim() || b.texto.trim()))
+    faltantes.push("No hay beneficios: cargalos en la descripción del producto (uno por renglón) o escribilos acá.");
+  if (datos.cajaTitulo.trim() && !datos.cajaTexto.trim())
+    faltantes.push("El recuadro “¿Te parece caro?” no tiene respuesta cargada, así que no va a aparecer.");
+
+  async function crear() {
+    if (!principal) return;
+    setError("");
+    setArmando(true);
+    try {
+      const piezas = await armarPublicidad(
+        datos,
+        principal.url,
+        datos.colores.map((c) => {
+          const id = fotosColor[c];
+          return id ? fotos.find((f) => f.id === id)?.url || null : null;
+        })
+      );
+      setResultado({
+        feed: { blob: piezas.feed, url: URL.createObjectURL(piezas.feed) },
+        historia: { blob: piezas.historia, url: URL.createObjectURL(piezas.historia) },
+      });
+      setGuardadas(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo armar la publicidad.");
+    }
+    setArmando(false);
+  }
+
+  async function guardar() {
+    if (!resultado) return;
+    setError("");
+    setGuardando(true);
+    try {
+      for (const formato of ["feed", "historia"] as FormatoPublicidad[]) {
+        const form = new FormData();
+        form.append("datos", JSON.stringify({ accion: "collage", productoId, modelo: `publicidad-${formato}` }));
+        form.append("foto", resultado[formato].blob, `publicidad-${formato}.jpg`);
+        const r = await fetch("/api/ia/gratis", { method: "POST", body: form });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || "No se pudo guardar la publicidad.");
+      }
+      setGuardadas(true);
+      await onGuardadas?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo guardar la publicidad.");
+    }
+    setGuardando(false);
+  }
+
+  return (
+    <details open={fotos.length > 0} className="rounded-xl border border-gray-200 bg-white">
+      <summary className="cursor-pointer px-4 py-3 text-sm">
+        <b className="text-navy">📣 Publicidad detallada</b>
+        <span className="block text-xs text-gray-500">
+          Aviso de venta para feed (1080×1350) e historia (1080×1920), armado solo con los datos que cargaste.
+        </span>
+      </summary>
+
+      <div className="flex flex-col gap-4 p-4 pt-0">
+        {fotos.length === 0 ? (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Subí al menos una foto real del producto (arriba) para armar la publicidad.
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-gray-500">
+              Los textos vienen del producto: nombre, talles y colores de las variantes, la descripción (cada
+              renglón es un beneficio) y el descuento por cantidad u oferta. No lleva precio. Revisá que todo sea
+              cierto: lo que dejes acá aparece tal cual.
+            </p>
+
+            <div>
+              <p className="text-xs font-medium text-gray-700 mb-1.5">Foto del producto (va al costado)</p>
+              <div className="flex flex-wrap gap-2">
+                {fotos.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setFotoId(f.id)}
+                    className={`h-16 w-16 overflow-hidden rounded-md border-2 ${
+                      principal?.id === f.id ? "border-navy" : "border-transparent"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.url} alt={f.nombre || "Foto"} className="h-full w-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="text-xs font-medium text-gray-700">
+                Titular (marca)
+                <input value={datos.titular} onChange={(e) => poner({ titular: e.target.value.slice(0, 60) })} className={`${campo} mt-1`} />
+              </label>
+              <label className="text-xs font-medium text-gray-700">
+                Talles
+                <input value={datos.talles} onChange={(e) => poner({ talles: e.target.value.slice(0, 30) })} className={`${campo} mt-1`} placeholder="Sin talles cargados" />
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-medium text-gray-700">Beneficios (hasta 3, con ícono)</p>
+              {[0, 1, 2].map((i) => {
+                const b = datos.beneficios[i] || { titulo: "", texto: "" };
+                const cambiar = (c: Partial<typeof b>) => {
+                  const beneficios = [0, 1, 2].map((j) => datos.beneficios[j] || { titulo: "", texto: "" });
+                  beneficios[i] = { ...b, ...c };
+                  poner({ beneficios });
+                };
+                return (
+                  <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1.4fr] gap-2">
+                    <input value={b.titulo} onChange={(e) => cambiar({ titulo: e.target.value.slice(0, 32) })} className={campo} placeholder={`Beneficio ${i + 1} · título`} />
+                    <input value={b.texto} onChange={(e) => cambiar({ texto: e.target.value.slice(0, 90) })} className={campo} placeholder="Detalle (opcional)" />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-medium text-gray-700">“Elegí la tuya” · colores de las variantes</p>
+              {datos.colores.length === 0 ? (
+                <p className="text-xs text-gray-500">El producto no tiene colores cargados: este bloque no aparece.</p>
+              ) : (
+                datos.colores.map((c) => (
+                  <div key={c} className="flex items-center gap-2">
+                    <span className="w-28 truncate text-sm text-gray-800">{c}</span>
+                    <select
+                      value={fotosColor[c] || ""}
+                      onChange={(e) => {
+                        setFotosColor((m) => ({ ...m, [c]: e.target.value }));
+                        setGuardadas(false);
+                      }}
+                      className={`${campo} sm:w-64`}
+                    >
+                      <option value="">Muestra de color</option>
+                      {fotos.map((f, i) => (
+                        <option key={f.id} value={f.id}>
+                          Foto {i + 1}
+                          {f.nombre ? ` · ${f.nombre}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_2fr] gap-2">
+              <label className="text-xs font-medium text-gray-700">
+                Recuadro · pregunta
+                <input value={datos.cajaTitulo} onChange={(e) => poner({ cajaTitulo: e.target.value.slice(0, 40) })} className={`${campo} mt-1`} />
+              </label>
+              <label className="text-xs font-medium text-gray-700">
+                Recuadro · respuesta
+                <textarea value={datos.cajaTexto} onChange={(e) => poner({ cajaTexto: e.target.value.slice(0, 240) })} rows={2} className={`${campo} mt-1`} placeholder="Ej.: descuento por cantidad, oferta… (solo datos reales)" />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="text-xs font-medium text-gray-700">
+                Frase de cierre (franja de abajo)
+                <input value={datos.cierre} onChange={(e) => poner({ cierre: e.target.value.slice(0, 50) })} className={`${campo} mt-1`} />
+              </label>
+              <label className="text-xs font-medium text-gray-700">
+                Web
+                <input value={datos.web} onChange={(e) => poner({ web: e.target.value.slice(0, 40) })} className={`${campo} mt-1`} />
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <p className="text-xs font-medium text-gray-700">Origen del producto (va en la franja de abajo)</p>
+              <div className="flex flex-wrap gap-2">
+                {ORIGENES.map((o) => {
+                  const activo =
+                    o.id === "otro" ? otroOrigen : !otroOrigen && datos.origen === o.id;
+                  return (
+                    <button
+                      key={o.id || "ninguno"}
+                      type="button"
+                      onClick={() => {
+                        if (o.id === "otro") {
+                          setOtroOrigen(true);
+                          poner({ origen: "Fabricado en " });
+                        } else {
+                          setOtroOrigen(false);
+                          poner({ origen: o.id });
+                        }
+                      }}
+                      className={`rounded-full border px-3 py-1.5 text-xs ${
+                        activo ? "border-navy bg-navy/5 font-semibold" : "border-gray-300 bg-white"
+                      }`}
+                    >
+                      {o.nombre}
+                    </button>
+                  );
+                })}
+              </div>
+              {otroOrigen && (
+                <input
+                  value={datos.origen}
+                  onChange={(e) => poner({ origen: e.target.value.slice(0, 40) })}
+                  className={campo}
+                  placeholder="Ej.: Fabricado en Brasil"
+                />
+              )}
+              <p className="text-[11px] text-gray-500">
+                Elegí solo si lo sabés. Con “No mostrar” la franja lleva únicamente la web.
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-medium text-gray-700 mb-1.5">Colores del aviso</p>
+              <div className="flex flex-wrap gap-2">
+                {PALETAS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => poner({ paleta: p.id })}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${
+                      datos.paleta === p.id ? "border-navy bg-navy/5 font-semibold" : "border-gray-300 bg-white"
+                    }`}
+                  >
+                    <span className="w-3 h-3 rounded-full" style={{ background: p.fuerte }} />
+                    <span className="w-3 h-3 rounded-full" style={{ background: p.acento }} />
+                    {p.nombre}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {faltantes.length > 0 && (
+              <ul className="list-disc rounded-md bg-amber-50 py-2 pl-7 pr-3 text-xs text-amber-800">
+                {faltantes.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={crear}
+                disabled={armando || !datos.titular.trim()}
+                className="rounded-md bg-navy px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {armando ? "Armando…" : resultado ? "↻ Volver a armar" : "📣 Crear publicidad detallada"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDatos(inicial);
+                  setFotosColor({});
+                  setOtroOrigen(false);
+                }}
+                className="text-xs text-gray-600 underline"
+              >
+                Volver a los datos del producto
+              </button>
+            </div>
+
+            {error && <p className="text-sm text-red-600">{error}</p>}
+
+            {resultado && (
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-3 items-start">
+                  {(["feed", "historia"] as FormatoPublicidad[]).map((f) => (
+                    <figure key={f} className="flex flex-col gap-1.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={resultado[f].url} alt={MEDIDAS[f].nombre} className="w-full rounded-md border border-gray-200" />
+                      <figcaption className="flex items-center justify-between text-xs text-gray-600">
+                        {MEDIDAS[f].nombre}
+                        <a href={resultado[f].url} download={`publicidad-${f}.jpg`} className="font-semibold text-navy underline">
+                          Descargar
+                        </a>
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={guardar}
+                    disabled={guardando || guardadas}
+                    className="rounded-md border border-navy px-4 py-2 text-sm font-semibold text-navy disabled:opacity-50"
+                  >
+                    {guardadas ? "✓ Guardadas en las fotos" : guardando ? "Guardando…" : "Guardar las dos en las fotos del producto"}
+                  </button>
+                  {guardadas && (
+                    <span className="text-xs text-gray-500">Quedan pendientes de aprobación junto a las fotos.</span>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}

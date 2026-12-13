@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import EditarProductoForm from "./editar-form";
 import Link from "next/link";
-import MediaManager from "./media-manager";
+import MediosProducto from "./medios-producto";
 
 export default async function EditarProductoPage({
   params,
@@ -78,7 +78,25 @@ export default async function EditarProductoPage({
       />
 
       <div className="mt-6">
-        <MediaManager productoId={producto.id} inicial={media} conIA={false} />
+        <MediosProducto
+          productoId={producto.id}
+          inicial={media}
+          datosPublicidad={{
+            nombre: producto.nombre,
+            descripcion: producto.descripcion,
+            colores: Array.from(
+              new Set(producto.variantes.map((v) => v.color?.nombre || "").filter(Boolean))
+            ),
+            talles: Array.from(
+              new Set(producto.variantes.map((v) => v.talle?.nombre || "").filter(Boolean))
+            ),
+            enOferta: producto.enOferta,
+            descuentoCantidadMinima: producto.descuentoCantidadMinima,
+            descuentoPorcentaje: producto.descuentoPorcentaje
+              ? Number(producto.descuentoPorcentaje)
+              : null,
+          }}
+        />
       </div>
 
       <Link

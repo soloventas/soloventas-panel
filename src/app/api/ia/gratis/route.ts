@@ -119,7 +119,11 @@ export async function POST(req: NextRequest) {
         url: blob.url,
         pathname: blob.pathname,
         nombre:
-          datos.modelo === "ficha-navegador" || datos.modelo === "gemini-detallada"
+          datos.modelo === "publicidad-feed"
+            ? "Publicidad detallada (feed).jpg"
+            : datos.modelo === "publicidad-historia"
+            ? "Publicidad detallada (historia).jpg"
+            : datos.modelo === "ficha-navegador" || datos.modelo === "gemini-detallada"
             ? "Foto detallada.jpg"
             : datos.modelo === "gemini-web"
             ? "Foto de Gemini.jpg"
@@ -134,11 +138,15 @@ export async function POST(req: NextRequest) {
       data: {
         productoId: datos.productoId,
         tipo: "FOTO",
-        modelo: ["ficha-navegador", "gemini-detallada", "gemini-web"].includes(datos.modelo)
+        modelo: ["ficha-navegador", "gemini-detallada", "gemini-web", "publicidad-feed", "publicidad-historia"].includes(
+          datos.modelo
+        )
           ? datos.modelo
           : "collage-navegador",
         prompt:
-          datos.modelo === "ficha-navegador"
+          datos.modelo === "publicidad-feed" || datos.modelo === "publicidad-historia"
+            ? "Publicidad detallada armada en el panel con los datos del producto"
+            : datos.modelo === "ficha-navegador"
             ? "Foto detallada armada en el panel"
             : datos.modelo === "gemini-detallada"
             ? "Foto detallada hecha en Gemini"

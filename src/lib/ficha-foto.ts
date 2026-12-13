@@ -30,16 +30,16 @@ export const PALETAS: { id: PaletaId; nombre: string; fuerte: string; acento: st
 
 const ICONOS = ["✓", "★", "◆", "♥"];
 
-const COLORES: Record<string, string> = {
+export const COLORES: Record<string, string> = {
   negro: "#111", blanco: "#fff", gris: "#9ca3af", rojo: "#dc2626", azul: "#2563eb", celeste: "#7dd3fc",
   verde: "#16a34a", amarillo: "#facc15", naranja: "#f97316", rosa: "#f472b6", fucsia: "#db2777",
   violeta: "#7c3aed", lila: "#c4b5fd", marron: "#7c4a21", "marrón": "#7c4a21", beige: "#e8dcc4",
   crema: "#f5ecd7", bordo: "#7f1d1d", "bordó": "#7f1d1d", dorado: "#c9a227", plateado: "#cbd5e1",
 };
 
-const FUENTE = '"Inter", "Helvetica Neue", Arial, sans-serif';
+export const FUENTE = '"Inter", "Helvetica Neue", Arial, sans-serif';
 
-function partir(ctx: CanvasRenderingContext2D, texto: string, ancho: number) {
+export function partir(ctx: CanvasRenderingContext2D, texto: string, ancho: number) {
   const palabras = texto.split(/\s+/).filter(Boolean);
   const lineas: string[] = [];
   let actual = "";
@@ -55,7 +55,7 @@ function partir(ctx: CanvasRenderingContext2D, texto: string, ancho: number) {
   return lineas;
 }
 
-function redondeado(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function redondeado(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -66,7 +66,7 @@ function redondeado(ctx: CanvasRenderingContext2D, x: number, y: number, w: numb
 }
 
 // Dibuja la foto entera dentro de un recuadro (sin recortar el producto).
-function fotoEn(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+export function fotoEn(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
   const e = Math.min(w / img.naturalWidth, h / img.naturalHeight);
   const fw = img.naturalWidth * e;
   const fh = img.naturalHeight * e;
@@ -144,7 +144,7 @@ function dibujarEstudio(ctx: CanvasRenderingContext2D, W: number, alto: number, 
 
 // Saca el fondo blanco o muy claro que toca los bordes de la foto (fotos de
 // producto sobre fondo blanco). Si la foto no tiene ese fondo, devuelve null.
-function recortarFondo(img: HTMLImageElement): HTMLCanvasElement | null {
+export function recortarFondo(img: HTMLImageElement): HTMLCanvasElement | null {
   try {
     const escala = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.round(img.naturalWidth * escala);

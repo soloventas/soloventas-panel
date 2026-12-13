@@ -71,6 +71,8 @@ function nombreDeIA(modelo?: string) {
   if (modelo === "ficha-navegador") return "Foto detallada";
   if (modelo === "gemini-detallada") return "Foto detallada · Gemini";
   if (modelo === "gemini-web") return "Gemini";
+  if (modelo === "publicidad-feed") return "Publicidad detallada · feed";
+  if (modelo === "publicidad-historia") return "Publicidad detallada · historia";
   return (
     MODELOS_GRATIS.find((m) => m.modelo === modelo)?.nombre ||
     MODELOS_AUTO.find((m) => m.endpoint === modelo)?.nombre ||
