@@ -66,6 +66,9 @@ export function explicarErrorMeta(e: unknown) {
   if (/30 unique hashtags|hashtag.*limit|limit.*hashtag/i.test(msg)) {
     return "Instagram permite buscar hasta 30 hashtags distintos cada 7 días. Ya llegaste al tope: repetí hashtags que ya buscaste o esperá unos días.";
   }
+  if (/Public Content Access/i.test(msg)) {
+    return "SIN_REVISION";
+  }
   if (/permission|permiso|Public Content|not authorized|\(#10\)|\(#200\)|OAuthException/i.test(msg)) {
     return `Instagram no dio permiso para esta búsqueda. Volvé a conectar Instagram en Redes sociales y aceptá todos los permisos. Si sigue igual, tu app de Meta necesita la función "Instagram Public Content Access". Detalle: ${msg}`;
   }
