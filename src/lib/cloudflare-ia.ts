@@ -3,7 +3,8 @@
 // Necesita el Account ID y un token "Workers AI" (se cargan en "Conectar IAs").
 
 import type { FormatoId } from "./estudio";
-import { credencialesCF } from "./claves-ia";
+import { CLAVE_POLLINATIONS, claveDe, credencialesCF } from "./claves-ia";
+import { esCupo, mensajeSinIA } from "./texto-gratis";
 
 export async function cfConfigurado() {
   return Boolean(await credencialesCF());
@@ -73,6 +74,82 @@ export async function generarFotoGratis(
 }
 
 const MARCADA = "marcada-por-filtro";
+
+// --- Respaldo: Pollinations ----------------------------------------------------
+// Mismo modelo (FLUX.2 Klein) con las fotos del producto como referencia, por la
+// API de Pollinations (compatible con OpenAI, /v1/images/edits).
+const MODELO_POLLINATIONS = "black-forest-labs/flux.2-klein-4b";
+
+async function fotoPollinations(
+  prompt: string,
+  referencias: Blob[],
+  formato: FormatoId
+): Promise<{ datos: ArrayBuffer; contentType: string }> {
+  const clave = await claveDe(CLAVE_POLLINATIONS);
+  if (!clave) throw Object.assign(new Error("no conectada"), { saltar: true });
+  const { width, height } = medidas(formato);
+  const form = new FormData();
+  form.append("prompt", prompt.length > 2000 ? prompt.slice(0, 1800) + prompt.slice(-200) : prompt);
+  form.append("model", MODELO_POLLINATIONS);
+  form.append("size", `${width}x${height}`);
+  form.append("response_format", "b64_json");
+  referencias.slice(0, 4).forEach((r, i) => form.append("image", r, `ref${i}.jpg`));
+  const r = await fetch("https://gen.pollinations.ai/v1/images/edits", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${clave.trim()}` },
+    body: form,
+    cache: "no-store",
+    signal: AbortSignal.timeout(50000),
+  });
+  const data = await r.json().catch(() => null);
+  if (!r.ok) {
+    const msg: string = data?.error?.message || data?.message || (typeof data?.error === "string" ? data.error : "") || `error ${r.status}`;
+    if (r.status === 401 || r.status === 403) {
+      throw new Error("la clave no es válida (tiene que empezar con sk_)");
+    }
+    throw Object.assign(new Error(msg), { cupo: esCupo(r.status, msg) });
+  }
+  const item = data?.data?.[0];
+  if (item?.b64_json) {
+    const buf = Buffer.from(String(item.b64_json), "base64");
+    return {
+      datos: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer,
+      contentType: buf[0] === 0x89 ? "image/png" : "image/jpeg",
+    };
+  }
+  if (item?.url) {
+    const img = await fetch(String(item.url), { cache: "no-store", signal: AbortSignal.timeout(20000) });
+    if (!img.ok) throw new Error("no se pudo bajar la foto");
+    return { datos: await img.arrayBuffer(), contentType: img.headers.get("content-type") || "image/jpeg" };
+  }
+  throw new Error("no devolvió la foto");
+}
+
+// Fotos con IA gratis en cadena: Cloudflare y, si se le terminó el cupo o no
+// puede, Pollinations. Devuelve también qué IA la hizo.
+export async function generarFotoGratisCadena(
+  modelo: ModeloGratis,
+  prompt: string,
+  referencias: Blob[],
+  formato: FormatoId
+): Promise<{ datos: ArrayBuffer; contentType: string; proveedor: string }> {
+  const intentos: { proveedor: string; error?: string; cupo?: boolean }[] = [];
+  if (await credencialesCF()) {
+    try {
+      return { ...(await generarFotoGratis(modelo, prompt, referencias, formato)), proveedor: "Cloudflare" };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "no pudo";
+      intentos.push({ proveedor: "Cloudflare", error: msg, cupo: /cupo/i.test(msg) });
+    }
+  }
+  try {
+    return { ...(await fotoPollinations(prompt, referencias, formato)), proveedor: "Pollinations" };
+  } catch (e) {
+    const err = e as Error & { saltar?: boolean; cupo?: boolean };
+    if (!err.saltar) intentos.push({ proveedor: "Pollinations", error: err.message, cupo: Boolean(err.cupo) });
+  }
+  throw new Error(mensajeSinIA(intentos, "fotos"));
+}
 
 // Genera una foto con las fotos de base como referencia (cada una < 512 px).
 async function generarUnaVez(
